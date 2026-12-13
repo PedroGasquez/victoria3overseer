@@ -10,7 +10,7 @@ import * as states from "../src/views/states.js";
 import * as politics from "../src/views/politics.js";
 import * as diplomacy from "../src/views/diplomacy.js";
 import * as briefView from "../src/views/brief.js";
-import { masthead, flagColor, esc } from "../src/views/common.js";
+import { masthead, flagColor, esc, countryName } from "../src/views/common.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 
@@ -147,6 +147,16 @@ describe("hostile names are escaped in every view", () => {
     });
   }
   test("states detail escapes too", () => assert.ok(!states.detail(model, names, 9).includes("<img")));
+  test("hostile tags without game files (Names.country returns the raw tag)", () => {
+    for (const [name, [mod]] of Object.entries(VIEWS)) {
+      const html = mod.render(model, new Names());
+      assert.ok(!html.includes("<img"), `${name} leaked a raw tag`);
+    }
+  });
+  test("countryName escapes the name itself (raw Names in, HTML out)", () => {
+    assert.equal(countryName(model, new Names(), 2), "&lt;img src=x onerror=alert(1)&gt;");
+    assert.equal(countryName(model, new Names(), 77), "#77");
+  });
 });
 
 describe("states: building levels", () => {

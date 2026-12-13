@@ -50,6 +50,84 @@ export function extractPlayerId(pm) {
   return null;
 }
 
+/** player_manager → [{user, country}] in save order (duplicates kept). */
+export function extractPlayers(pm) {
+  const out = [];
+  for (const [, p] of entries(pick(pm, "database"))) {
+    if (typeof p.country === "number") out.push({ user: typeof p.user === "string" ? p.user : null, country: p.country });
+  }
+  return out;
+}
+
+/** Every string anywhere in a value (for the flag's sub/emblem names). */
+function strings(x, out = []) {
+  if (typeof x === "string") out.push(x);
+  else if (x && typeof x === "object") for (const v of Object.values(x)) strings(v, out);
+  return out;
+}
+
+/**
+ * The player country that meta_data (name, flag, rank) describes, or null when
+ * it cannot be told. One player → that one; else a country whose name field
+ * equals meta.name, else the only player tag named in the meta flag (e.g.
+ * "sub_GBR_uk"). Names are not localised here (no game files in the worker).
+ * players: [{country, tag}] (existing countries); countries: {id: country block}.
+ */
+export function metaCountry(players, countries, meta) {
+  if (players.length === 1) return players[0].country;
+  const name = pick(meta, "name");
+  if (typeof name === "string" && name) {
+    const named = players.filter((p) => {
+      const c = countries[p.country];
+      return [pick(c, "name"), pick(pick(c, "dynamic_name"), "name")].some((n) => typeof n === "string" && n === name);
+    });
+    if (named.length === 1) return named[0].country;
+  }
+  const flagText = strings(pick(meta, "flag"));
+  const inFlag = players.filter((p) => {
+    if (!p.tag) return false;
+    const re = new RegExp(`(^|[^A-Z0-9])${p.tag.replace(/\W/g, "\\$&")}([^A-Z0-9]|$)`);
+    return flagText.some((s) => re.test(s));
+  });
+  if (inFlag.length === 1) return inFlag[0].country;
+  return null;
+}
+
+/**
+ * Which player country to show first: opts.playerId, opts.preferTag (when a
+ * player), the country meta_data describes, else the first player.
+ */
+export function choosePlayer(players, countries, meta, opts = {}) {
+  const ids = players.map((p) => p.country);
+  if (ids.includes(opts.playerId)) return opts.playerId;
+  const byTag = players.find((p) => opts.preferTag && p.tag === opts.preferTag);
+  if (byTag) return byTag.country;
+  return metaCountry(players, countries, meta) ?? ids[0];
+}
+
+/**
+ * Distinct flag colours in order: the flag's color1..4, its colored emblems,
+ * then its sub flags (a flag may be only a sub flag, e.g. the United Kingdom's).
+ * Values as in the save: names, or rgb/hsv blocks.
+ */
+function flagColors(flag) {
+  const out = [];
+  const seen = new Set();
+  const add = (c) => {
+    if (c === null || c === undefined) return;
+    const k = JSON.stringify(c);
+    if (!seen.has(k)) { seen.add(k); out.push(c); }
+  };
+  const visit = (f, depth) => {
+    if (!isObj(f) || depth > 3) return;
+    for (const k of ["color1", "color2", "color3", "color4"]) add(f[k]);
+    for (const e of asArray(f.colored_emblem)) if (isObj(e)) for (const k of ["color1", "color2", "color3"]) add(e[k]);
+    for (const s of asArray(f.sub)) visit(s, depth + 1);
+  };
+  visit(flag, 0);
+  return out;
+}
+
 export function extractMeta(meta) {
   const flag = pick(meta, "flag");
   return {
@@ -57,7 +135,7 @@ export function extractMeta(meta) {
     date: gameDate(pick(meta, "game_date")),
     version: pick(meta, "version"),
     rank: pick(meta, "rank"),
-    flagColors: [pick(flag, "color1"), pick(flag, "color2")],
+    flagColors: flagColors(flag),
   };
 }
 

@@ -97,3 +97,16 @@ describe("createParseClient when the Worker cannot be created", () => {
     assert.equal(calls, 2);
   });
 });
+
+describe("createParseClient: extra message fields", () => {
+  test("parse(buf, {preferTag}) sends them with the bytes", () => {
+    const { c } = mk();
+    const b = buf();
+    c.parse(b, { preferTag: "GBR" });
+    c.parse(buf());
+    const [m1, m2] = FakeWorker.made[0].sent;
+    assert.equal(m1.bytes, b);
+    assert.equal(m1.preferTag, "GBR");
+    assert.equal(m2.preferTag, undefined);
+  });
+});

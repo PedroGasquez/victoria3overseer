@@ -143,7 +143,7 @@ describe("synthetic save: player with no states", () => {
     assert.equal(m.playerId, 7);
     assert.equal(m.meta.name, "Tiny");
     assert.equal(m.meta.date, "1840.3.2");
-    assert.deepEqual(m.meta.flagColors, ["red", null]);
+    assert.deepEqual(m.meta.flagColors, ["red"]);
     assert.deepEqual(m.tags, { 7: "TNY", 8: "BIG" });
     for (const k of ["states", "buildings", "igs", "movements", "relations", "pacts", "greatPowers", "wars"]) {
       assert.deepEqual(m[k], [], k);

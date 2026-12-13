@@ -10,8 +10,8 @@ const SIDE = { initiator: "Initiator", target: "Target" };
 export function render(model, names) {
   const N = escNames(names);
   const me = model.playerId;
-  const tag = (id) => countryName(model, N, id);
-  const meName = playerTag(model) ? N.country(playerTag(model)) : esc(model.meta?.name ?? `#${me}`);
+  const tag = (id) => countryName(model, names, id);
+  const meName = esc(playerTag(model) ? names.country(playerTag(model)) : model.meta?.name ?? `#${me}`);
   const pacts = model.pacts ?? [];
   const subj = pacts.filter((p) => p.first === me && /puppet|colony/.test(p.action ?? ""));
   const rel = [...(model.relations ?? [])].sort((a, b) => b.relations - a.relations);
