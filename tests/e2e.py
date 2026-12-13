@@ -12,11 +12,19 @@ D. No File System Access API: folder buttons hidden, note, upload-free game fold
 E. Inside a cross-origin sandboxed <iframe> (like a Claude artifact), with and without
    allow-same-origin: Follow hidden, framed note + working "Download this page", a save still
    parses (WASM in the blob worker), and <input webkitdirectory> reads a temp game folder.
+F. Private build (only when private/vic3-*-tokens.json exists; built here with build.mjs --private):
+   binary UK multiplayer save → United Kingdom with a coloured flag, "Country:" select, switch to
+   Prussia and back without re-parsing, choice remembered across a reload; Spain binary → no select;
+   a save from another game version → header warning. Screenshots /tmp/bin-e2e-*.png.
 """
+import glob
+import io
 import os
+import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -25,6 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "dist" / "index.html").as_uri()
 SAVE = "/mnt/user-data/uploads/debugmode.v3"
 BINARY = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3"
+UK = "/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3"
+PRIVATE_PAGE = (ROOT / "dist-private" / "index.html").as_uri()
 FAKE = "src:"
 PARENT = "http://parent.test/"  # two different origins, both served by page.route (no server)
 FRAMED = "http://overseer.test/index.html"  # stub files backed by File objects from a hidden <input type=file> (no network)
@@ -137,6 +147,7 @@ def framed_run(browser, html, sandbox, gamedir):
     note = frame.text_content(".framed")
     check(frame.is_visible(".framed") and "open that file in Chrome or Edge" in note,
           f"[{tag}] framed note shown: {note!r}")
+    check(frame.is_hidden(".privnote"), f"[{tag}] public build: no personal-build note next to Download")
     check(frame.is_hidden(".nofs") and frame.is_visible('#start [data-act="gameinput"]'),
           f"[{tag}] upload-free game input offered, no Firefox/Safari note")
     page.screenshot(path=f"/tmp/t6-framed-start-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
@@ -351,10 +362,118 @@ def main():
         gamedir = make_game_folder()
         for sandbox in ["allow-scripts allow-downloads allow-same-origin", "allow-scripts allow-downloads"]:
             framed_run(browser, html, sandbox, gamedir)
+
+        # ---------- F. private build: binary saves, multiplayer select ----------
+        private_run(browser, errors)
         browser.close()
 
     check(not errors, f"no page errors {errors}")
     return 0
+
+
+def patched_version_save(src, old=b"1.15.3", new=b"1.15.9"):
+    """Copy of a zipped binary save whose meta version string is changed (same length) → temp file."""
+    data = Path(src).read_bytes()
+    pk = data.index(b"PK\x03\x04")
+    zin = zipfile.ZipFile(io.BytesIO(data[pk:]))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            body = zin.read(info.filename)
+            if info.filename == "gamestate":
+                i = body.index(old)
+                assert i < 4096, "version string not in meta_data"
+                body = body[:i] + new + body[i + len(old):]
+            zout.writestr(info.filename, body)
+    path = Path(tempfile.mkdtemp(prefix="v3ver-")) / "other-version.v3"
+    path.write_bytes(data[:pk] + out.getvalue())
+    return str(path)
+
+
+def private_run(browser, errors):
+    if not glob.glob(str(ROOT / "private" / "vic3-*-tokens.json")):
+        print("skip F: no private code table")
+        return
+    if not os.path.exists(UK):
+        print("skip F: UK binary save not found")
+        return
+    subprocess.run(["node", "build.mjs", "--private"], cwd=ROOT, check=True)
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.add_init_script(INIT)
+    page.goto(PRIVATE_PAGE)
+    hint = page.text_content("#savehint")
+    check("Normal, Ironman and debug saves all work" in hint, f"private build start note: {hint!r}")
+
+    t0 = time.time()
+    page.set_input_files("#file", UK)
+    page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+    print(f"   UK binary save shown after {time.time() - t0:.1f}s")
+    check(page.text_content("#cname") == "United Kingdom", f"overview shows United Kingdom ({page.text_content('#cname')!r})")
+    check(page.is_visible("#cpick") and page.input_value("#country") == "1", "Country select shown, United Kingdom (1) selected")
+    opts = page.eval_on_selector_all("#country option", "os => os.map(o => [o.value, o.textContent])")
+    check(len(opts) >= 10 and any(v == "6" for v, _ in opts), f"select lists the player countries ({len(opts)}): {opts[:3]}…")
+    check(page.is_hidden("#hwarn"), "no version warning (table matches the save)")
+    f = page.evaluate("""() => { const s = document.querySelector('#flag').style;
+        return [s.getPropertyValue('--f1'), s.getPropertyValue('--f2'), s.getPropertyValue('--f3')]; }""")
+    check(all(c.startswith("#") for c in f) and len(set(f)) == 3, f"UK flag has three colours, not ink: {f}")
+    gdp_uk = page.inner_text("#v1")
+    page.screenshot(path="/tmp/bin-e2e-uk.png")
+    n = page.evaluate("__parses")
+
+    page.select_option("#country", "6")
+    page.wait_for_function("document.querySelector('#cname').textContent !== 'United Kingdom'")
+    title = page.text_content("#cname")
+    check(title in ("PRU", "Prussia"), f"switched to Prussia: {title!r}")
+    check(page.inner_text("#v1") != gdp_uk, "overview re-rendered with Prussia's data")
+    check(page.evaluate("__parses") == n, "switching countries does not re-parse")
+    page.keyboard.press("3")
+    page.screenshot(path="/tmp/bin-e2e-prussia-states.png")
+    page.keyboard.press("1")
+    page.screenshot(path="/tmp/bin-e2e-prussia.png")
+
+    # reload: the remembered choice (localStorage) is preferred on the next load
+    page.reload()
+    page.set_input_files("#file", UK)
+    page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+    check(page.input_value("#country") == "6" and page.text_content("#cname") in ("PRU", "Prussia"),
+          "after a reload the remembered country (Prussia) is shown")
+    page.select_option("#country", "1")
+    page.wait_for_function("document.querySelector('#cname').textContent === 'United Kingdom'")
+    check(page.input_value("#country") == "1", "switched back to United Kingdom")
+    page.screenshot(path="/tmp/bin-e2e-uk-back.png")
+
+    # Spain binary save: single player, no select
+    page.set_input_files("#file", BINARY)
+    page.wait_for_function("document.querySelector('#cname').textContent === 'Kingdom of Spain'", timeout=120000)
+    check(page.is_hidden("#cpick"), "single-player binary save: no Country select")
+    check(page.is_hidden("#err"), "Spain binary save read without error")
+    page.screenshot(path="/tmp/bin-e2e-spain.png")
+
+    # a save from another game version → header warning
+    other = patched_version_save(UK)
+    page.set_input_files("#file", other)
+    page.wait_for_selector("#hwarn:not([hidden])", timeout=120000)
+    warn = page.text_content("#hwarn")
+    check("1.15.9" in warn and "1.15.3" in warn and "some values may be missing" in warn, f"version warning: {warn!r}")
+    page.screenshot(path="/tmp/bin-e2e-warning.png")
+    ctx.close()
+
+    # framed mode (picker refused) in the private build: Download page comes with the personal-build note
+    page = new_page(browser, errors)
+    page.goto(PRIVATE_PAGE)
+    check(page.is_hidden(".privnote"), "private build at top level: no download note (no download button)")
+    page.evaluate("""() => { window.showDirectoryPicker = async () => {
+      throw new DOMException("Cross origin sub frames aren't allowed to show a file picker.", "SecurityError"); }; }""")
+    page.click('#start [data-act="follow"]')
+    page.wait_for_selector('.framed [data-act="download"]:not([hidden])')
+    notes = page.eval_on_selector_all(".privnote", "ns => ns.filter(n => !n.hidden).map(n => n.textContent)")
+    check(page.is_visible('#start .privnote') and notes and all(
+        t == "Personal build: contains the private code table, don't share or publish this file." for t in notes),
+          f"private build: download note shown next to Download this page: {notes}")
+    page.close()
 
 
 if __name__ == "__main__":

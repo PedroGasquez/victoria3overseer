@@ -14,7 +14,7 @@
 <style>
 :root{
   --paper:#f3ead6; --paper2:#ece0c4; --ink:#211a12; --muted:#6d6150; --rule:#2a2118;
-  --c1:#b8121b; --c2:#d9a520; --f1:var(--ink); --f2:var(--paper); --good:#2f5d3a; --bad:#b8121b;
+  --c1:#b8121b; --c2:#d9a520; --f1:var(--ink); --f2:var(--paper); --f3:var(--ink); --good:#2f5d3a; --bad:#b8121b;
   --serif:"Libre Caslon Text",Georgia,serif; --display:"Playfair Display",Georgia,serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
 }
 *{box-sizing:border-box}
@@ -23,7 +23,7 @@ body{background-image:radial-gradient(rgba(120,90,40,.06) 1px,transparent 1px);b
 header.mast{padding:18px 28px 0;border-bottom:3px double var(--rule)}
 .mrow{display:flex;align-items:flex-end;gap:22px}
 .flag{width:78px;height:52px;border:2px solid var(--rule);background:linear-gradient(var(--f1) 0 25%,var(--f2) 25% 75%,var(--f1) 75%);flex:none;position:relative}
-.flag:after{content:"";position:absolute;left:18%;top:28%;width:18%;height:44%;background:var(--f1);opacity:.55;border-radius:2px}
+.flag:after{content:"";position:absolute;left:18%;top:28%;width:18%;height:44%;background:var(--f3);opacity:.55;border-radius:2px}
 .title{flex:1}
 .kick{font-family:var(--mono);font-size:11px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase}
 h1{font-family:var(--display);font-weight:900;font-size:46px;line-height:1;margin:4px 0 6px;letter-spacing:-.01em}
@@ -95,6 +95,9 @@ html{min-height:100%}body{min-height:100vh}
 .lnk.warn{color:var(--c1);font-weight:600}
 .hnote{font-family:var(--mono);font-size:10.5px;text-align:right;color:var(--muted);min-height:1.3em}
 .note a{color:var(--c1);font-style:normal;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.cpick{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-top:8px}
+.cpick select{font-family:var(--mono);font-size:12px;background:var(--paper2);color:var(--ink);border:1.5px solid var(--rule);padding:3px 6px;margin-left:6px;text-transform:none;letter-spacing:0}
+.hwarn{color:var(--c1);max-width:360px;margin-left:auto}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -106,7 +109,7 @@ html{min-height:100%}body{min-height:100vh}
   <div class="drop" id="drop">
     <label class="btn" for="file">Open a save (.v3)</label>
     <input type="file" id="file" accept=".v3">
-    <p>…or drop a <code>.v3</code> file anywhere on this page. Saves must be text (debug) saves: add <code>-debug_mode</code> to the game's Steam launch options.</p>
+    <p>…or drop a <code>.v3</code> file anywhere on this page. <span id="savehint">Saves must be text (debug) saves: add <code>-debug_mode</code> to the game's Steam launch options.</span></p>
     <div class="busy" id="busy"></div>
   </div>
   <div class="tools">
@@ -118,6 +121,7 @@ html{min-height:100%}body{min-height:100vh}
   <input type="file" id="gamedir" webkitdirectory multiple hidden>
   <p class="note nofs" hidden></p>
   <p class="note framed" hidden>Folder following needs the page opened directly: save it as victoria3-overseer.html and open that file in Chrome or Edge. <a href="#" data-act="download" hidden>Download this page</a> (if the download is blocked here, use the copy of the file you were given).</p>
+  <p class="note privnote" hidden></p>
   <p class="note ghint" hidden></p>
   <p class="note gnote" hidden>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
   <p class="note fsonly" hidden>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
@@ -130,6 +134,7 @@ html{min-height:100%}body{min-height:100vh}
       <div class="kick">The Overseer's Gazette · Victoria 3<span id="ver"></span></div>
       <h1 id="cname"></h1>
       <div class="dateline" id="dateline"></div>
+      <div class="cpick" id="cpick" hidden><label for="country">Country:</label> <select id="country"></select></div>
     </div>
     <div class="side">
       <div class="live" id="live"></div>
@@ -139,9 +144,11 @@ html{min-height:100%}body{min-height:100vh}
         <button class="lnk" data-act="game" hidden>Game folder</button>
         <label class="lnk" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
         <a class="lnk" href="#" data-act="download" hidden title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
+        <span class="hnote privnote" hidden></span>
         <button class="lnk warn" data-act="reconnect" hidden>Reconnect folder</button>
       </div>
       <div class="hnote" id="hnote" aria-live="polite"></div>
+      <div class="hnote hwarn" id="hwarn" hidden></div>
     </div>
     <button class="btn" id="tobrief">⧉ Copy brief</button>
   </div>

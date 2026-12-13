@@ -6,6 +6,7 @@ import { createFollower, readGameFolder } from "./follow.js";
 import { folderSupport } from "./env.js";
 import { masthead } from "./views/common.js";
 import { createParseClient, latestWins } from "./parseclient.js";
+import { readPref, writePref, chooseModel, playerOptions, warningText } from "./players.js";
 import * as overview from "./views/overview.js";
 import * as economy from "./views/economy.js";
 import * as states from "./views/states.js";
@@ -13,7 +14,9 @@ import * as politics from "./views/politics.js";
 import * as diplomacy from "./views/diplomacy.js";
 import * as brief from "./views/brief.js";
 
-/* global __WORKER_SRC__ */
+/* global __WORKER_SRC__, __TABLE_VERSION__ */
+// Private build only: game version of the injected binary-save code table (null in the public build).
+const TABLE_VERSION = typeof __TABLE_VERSION__ === "string" ? __TABLE_VERSION__ : null;
 // The page as loaded, captured before init() changes the DOM; "Download this page" saves it
 // (the page is self-contained, so this copy works when opened directly).
 const PAGE_HTML = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
@@ -30,6 +33,8 @@ export const BINARY_MSG =
 
 export const state = {
   model: null, names: new Names(), label: "", view: 1,
+  result: null, // last good parse result: {model, models: {id: Model}, defaultId}
+  countryTag: null, // country chosen in the "Country:" select this session
   source: "file", // "file" (opened/dropped) | "folder" (followed)
   following: null, // name of the followed save folder, or null
   gameFolder: null, // name of the game folder the names came from, or null
@@ -39,6 +44,7 @@ export const state = {
 
 export const FOLLOW_MS = 5000;
 export const NO_FS_NOTE = "Firefox/Safari: drag a save in instead";
+export const PRIVATE_NOTE = "Personal build: contains the private code table, don't share or publish this file.";
 export const FRAMED_NOTE = "Folder following needs the page opened directly: download this page and open it in Chrome or Edge.";
 export const GAME_INPUT = "Choose folder (upload-free)";
 export const GAME_HINT = `If Chrome said it can't open this folder (Steam in Program Files), use '${GAME_INPUT}' instead.`;
@@ -52,8 +58,15 @@ const client = createParseClient(
 );
 const loads = latestWins();
 
+// localStorage may be missing or throw (sandboxed frames, blocked storage).
+const store = (() => {
+  try { return window.localStorage ?? null; } catch { return null; }
+})();
+/** Country to prefer in multiplayer saves: this session's choice, else the remembered one. */
+const preferredTag = () => state.countryTag ?? readPref(store);
+
 /** Parse bytes (ArrayBuffer, transferred) in the worker → parseSave result (never rejects). */
-export const parseInWorker = (buf) => client.parse(buf);
+export const parseInWorker = (buf) => client.parse(buf, { preferTag: preferredTag() ?? undefined });
 
 /**
  * Parse and show; on failure keep whatever model is on screen. Latest wins:
@@ -68,7 +81,8 @@ export async function loadBytes(buf, label, source = "file") {
   if (r.ok) {
     state.label = label;
     state.source = source;
-    showModel(r.model);
+    state.result = r;
+    showModel(chooseModel(r, preferredTag()));
   } else if (r.reason === "binary") {
     showError(BINARY_MSG, { lastGood: true });
   } else {
@@ -97,13 +111,45 @@ export function renderAll() {
   $("#ver").textContent = m.version ? ` · v${m.version}` : "";
   $("#flag").style.setProperty("--f1", m.flag[0]);
   $("#flag").style.setProperty("--f2", m.flag[1]);
+  $("#flag").style.setProperty("--f3", m.flag[2]);
   document.title = `${m.title} · Victoria 3 Overseer`;
+  renderCountryPick();
+  const warn = warningText(model);
+  $("#hwarn").textContent = warn;
+  $("#hwarn").hidden = !warn;
   renderLive();
   VIEWS.forEach(([, mod], i) => {
     const el = $("#v" + (i + 1));
     el.innerHTML = mod.render(model, state.names, state.ui);
     mod.bind?.(el, model, state.names, state.ui);
   });
+}
+
+/** "Country:" select for multiplayer saves (hidden with one player country). */
+function renderCountryPick() {
+  const opts = playerOptions(state.model, state.names);
+  const sel = $("#country");
+  sel.textContent = "";
+  for (const o of opts) {
+    const el = document.createElement("option");
+    el.value = String(o.id);
+    el.textContent = o.label;
+    el.selected = o.selected;
+    sel.append(el);
+  }
+  $("#cpick").hidden = opts.length < 2;
+}
+
+/** Switch to another player country of the loaded save (no re-parse) and remember it. */
+export function selectCountry(id) {
+  const model = state.result?.models?.[id];
+  if (!model) return;
+  const tag = model.tags?.[id] ?? null;
+  state.countryTag = tag;
+  if (tag) writePref(store, tag);
+  state.model = model;
+  renderAll();
+  go(state.view);
 }
 
 export function renderLive() {
@@ -188,6 +234,11 @@ function setFolderMode({ picker, framed }) {
   showBtns("game", picker);
   showBtns("gameinput", !picker);
   showBtns("download", framed);
+  // The private build's "Download this page" copies the code table: say so next to it.
+  document.querySelectorAll(".privnote").forEach((n) => {
+    n.textContent = PRIVATE_NOTE;
+    n.hidden = !framed || TABLE_VERSION === null;
+  });
   document.querySelectorAll(".framed").forEach((n) => { n.hidden = !framed; });
   document.querySelectorAll(".nofs").forEach((n) => { n.hidden = picker || framed; n.textContent = NO_FS_NOTE + "."; });
   document.querySelectorAll(".gnote").forEach((n) => { n.hidden = picker; });
@@ -415,6 +466,10 @@ function init() {
   btns("reconnect").forEach((b) => b.addEventListener("click", onReconnectClick));
   btns("download").forEach((b) => b.addEventListener("click", onDownloadClick));
   $("#gamedir").addEventListener("change", onGameInput);
+  $("#country").addEventListener("change", (e) => selectCountry(Number(e.target.value)));
+  if (TABLE_VERSION !== null) {
+    $("#savehint").textContent = `Normal, Ironman and debug saves all work in this build (binary saves: code table for game version ${TABLE_VERSION || "unknown"}).`;
+  }
   if (fs.picker) restore();
   $("#file").addEventListener("change", (e) => {
     loadFile(e.target.files[0]);

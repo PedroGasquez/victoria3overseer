@@ -6,7 +6,8 @@ const fail = (message) => ({ ok: false, reason: "error", message });
 /**
  * @param makeWorker () => Worker-like {postMessage, terminate, onmessage, onerror, onmessageerror}
  * @param opts {timeoutMs=60000, setTimer=setTimeout, clearTimer=clearTimeout}
- * @returns {{parse(buf: ArrayBuffer): Promise<object>, reset(msg?: string): void}}
+ * @returns {{parse(buf: ArrayBuffer, extra?: object): Promise<object>, reset(msg?: string): void}}
+ *   extra: more message fields for the worker (e.g. {preferTag}).
  *   parse never rejects: failures resolve to {ok:false, reason:"error", message}.
  */
 export function createParseClient(makeWorker, opts = {}) {
@@ -45,7 +46,7 @@ export function createParseClient(makeWorker, opts = {}) {
     return w;
   }
 
-  function parse(buf) {
+  function parse(buf, extra = {}) {
     return new Promise((resolve) => {
       let w;
       try {
@@ -61,7 +62,7 @@ export function createParseClient(makeWorker, opts = {}) {
       );
       pending.push(entry);
       try {
-        w.postMessage({ bytes: buf }, [buf]);
+        w.postMessage({ ...extra, bytes: buf }, [buf]);
       } catch (e) {
         reset(`Could not send the save to the parser: ${e?.message ?? e}`);
       }

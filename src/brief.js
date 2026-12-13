@@ -1,6 +1,7 @@
 import { buildAlerts } from "./alerts.js";
 import { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE } from "./format.js";
 import { tidy } from "./names.js";
+import { shownMeta } from "./players.js";
 
 const PACT = {
   puppet: "Puppet", colony: "Colony", rivalry: "Rivalry", embargo: "Embargo",
@@ -71,7 +72,7 @@ function data(model, names, key) {
 function markdown(model, names, sel, d) {
   const o = [];
   const gov = model.country?.government ? names.key(model.country.government) : null;
-  const meta = model.meta ?? {};
+  const meta = shownMeta(model, names);
   const bits = [dateLabel(meta.date) ?? NOT_IN_SAVE];
   o.push(`# ${meta.name ?? "Victoria 3 save"} — ${bits[0]} (Victoria 3 ${nis(meta.version)})`);
   o.push(`Government: ${gov ?? NOT_IN_SAVE}${meta.rank ? " · " + tidy(meta.rank) : ""}`, "");
@@ -116,7 +117,7 @@ export function brief(model, names, sections = {}, format = "md") {
   const d = {};
   for (const k of keys) d[k] = data(model, names, k);
   if (format === "json") {
-    const meta = model.meta ?? {};
+    const meta = shownMeta(model, names);
     return JSON.stringify({
       name: meta.name ?? null, date: meta.date ?? null, version: meta.version ?? null,
       government: model.country?.government ? names.key(model.country.government) : null,

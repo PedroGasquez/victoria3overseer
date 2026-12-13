@@ -13,6 +13,41 @@ This is an unofficial fan project. It is not affiliated with Paradox
 Interactive. Victoria 3 is a trademark of Paradox Interactive AB. No game files
 are shipped with this project.
 
+**▶ Open it: https://pedrogasquez.github.io/victoria3overseer/**
+
+![Overview of a Spain campaign in 1857](docs/img/3-overview.png)
+
+## Step by step
+
+**1. Turn on debug saves (once).** In Steam, right-click Victoria 3 › Properties ›
+Launch options and add `-debug_mode`. Normal and Ironman saves are binary and
+can't be read.
+
+![Step 1: add -debug_mode to the launch options](docs/img/1-debug-mode.png)
+
+**2. Open your save.** Drag a `.v3` file onto the page or click **Open save**. In
+Chrome or Edge, **Follow save folder** reloads the newest save on every autosave.
+
+![Step 2: open a save, follow the save folder, add the game folder](docs/img/2-open-your-save.png)
+
+**3. Read the overview.** GDP, weekly balance, debt, population and the alerts
+that need attention. Keys 1–6 switch pages.
+
+**4. Add the game folder for real names.** Pick `…\steamapps\common\Victoria 3\game`.
+If Chrome refuses a folder under Program Files, use **Choose folder (upload-free)**.
+
+![Step 4: goods, countries and states with their in-game names](docs/img/4-game-folder-names.png)
+
+**5. Dig into a state.** Click a state to see its buildings, levels and weekly
+profit.
+
+![Step 5: a state's buildings and profits](docs/img/5-states.png)
+
+**6. Copy a brief for an AI chat.** Pick sections, copy, paste into any AI chat and
+ask for advice.
+
+![Step 6: the status brief](docs/img/6-copy-brief.png)
+
 ## How to use it
 
 1. Open the page.
@@ -77,7 +112,8 @@ items. The balance (income minus expenses) is not affected by such an item.
 ## How to make a debug (text) save
 
 Normal and Ironman saves are binary, and Paradox does not publish that format,
-so the Overseer cannot read them. Saves made in debug mode are plain text.
+so the public page cannot read them (see the next section). Saves made in debug
+mode are plain text.
 
 1. In Steam, right-click Victoria 3 and open **Properties**.
 2. Under **General**, find **Launch options** and add `-debug_mode`.
@@ -85,6 +121,26 @@ so the Overseer cannot read them. Saves made in debug mode are plain text.
 
 Debug mode may affect achievements, so you may prefer to use it on a separate
 playthrough. If you open a binary save, the page says so and explains this.
+
+## Normal and Ironman saves
+
+The public page (the one on GitHub Pages and in `dist/index.html`) reads text
+saves only, so it needs `-debug_mode` as described above.
+
+The code can also read binary saves (normal and Ironman), but only with a code
+table that maps the binary format's numeric codes to key names. That table is
+not distributed with this project. With a table at
+`private/vic3-<version>-tokens.json` (or a path in `OVERSEER_TOKENS`),
+`npm run build:private` writes `dist-private/index.html`, which reads binary
+saves as well. That page contains the table, so keep it to yourself and do not
+publish it. A table matches one game version; if a save comes from another
+version, the page still tries to read it and says in the header that some
+values may be missing.
+
+In multiplayer saves the page shows a **Country:** list of the player countries
+in the save. It starts with the country the save belongs to when it can tell
+(from the save's name and flag), otherwise with the first player, and it
+remembers the country you pick for the next save you open.
 
 ## Privacy
 
@@ -94,7 +150,8 @@ cdn.jsdelivr.net). The page never writes to your saves or game files.
 
 ## Limits
 
-- Text saves only; binary and Ironman saves are not supported.
+- The public page reads text saves only; binary and Ironman saves need a private
+  build with a code table (see above).
 - Mods are not supported. Names come from the base game folder, so modded
   goods, buildings or countries may show up under their raw keys or be wrong.
 - Folder following needs a Chromium browser such as Chrome or Edge, with the page
@@ -109,7 +166,8 @@ cdn.jsdelivr.net). The page never writes to your saves or game files.
 ```
 npm install
 npm test        # unit tests (node --test tests/*.test.mjs)
-npm run build   # bundles src/ into dist/index.html
+npm run build   # bundles src/ into dist/index.html (public: no code table)
+npm run build:private  # dist-private/index.html with private/vic3-*-tokens.json (never publish)
 npm run e2e     # end-to-end check of dist/index.html in headless Chromium
 ```
 
@@ -121,7 +179,9 @@ saves that are not in the repo: a text save at
 `npm run build` first. It writes screenshots of the six views to `/tmp`. It also
 loads the page in a cross-origin sandboxed `<iframe>` (with and without
 `allow-same-origin`) to check the framed mode, the self-download, parsing in a
-frame and the folder input.
+frame and the folder input. When `private/vic3-*-tokens.json` and the binary
+multiplayer save `/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3` exist, it
+also builds the private page and checks binary saves and the **Country:** list.
 
 ### Architecture
 

@@ -1,6 +1,7 @@
 // Shared pieces for the six view renderers (ported from proto/template.html).
 import { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE } from "../format.js";
 import { tidy } from "../names.js";
+import { shownMeta } from "../players.js";
 
 export { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE };
 
@@ -60,18 +61,39 @@ export const igsByClout = (model) => [...(model.igs ?? [])].sort((a, b) => (b.cl
 
 export const playerTag = (model) => model.tags?.[model.playerId] ?? null;
 /** Country id → display name (tag via Names), `#id` when the tag is unknown. */
-export const countryName = (model, N, id) => (model.tags?.[id] ? N.country(model.tags[id]) : `#${esc(id)}`);
+/** Country id → HTML-escaped display name (raw Names in: the tag comes from the save). */
+export const countryName = (model, names, id) => esc(model.tags?.[id] ? names.country(model.tags[id]) : `#${id}`);
 
-// Vic3 named colours used in flag definitions (common/named_colors), approximated.
+// Vic3 named colours used in flag definitions (common/named_colors), approximated
+// in the page's palette. The two test saves use red, blue, white and yellow; the
+// rest are the other common flag colour names (both "red_dark" and "dark_red" forms).
 const NAMED = {
-  red: "#b8121b", dark_red: "#7a1015", yellow: "#d9a520", gold: "#d9a520", orange: "#d9731f",
-  blue: "#1f3f8f", dark_blue: "#14285c", light_blue: "#5a8fd0", green: "#2f6b3a", dark_green: "#1d4526",
-  white: "#f7f3e8", black: "#1a1611", grey: "#7d7a72", gray: "#7d7a72", brown: "#6b4325", purple: "#5c2d7a",
+  red: "#b8121b", red_dark: "#7a1015", dark_red: "#7a1015", red_light: "#d9504f",
+  orange: "#d9731f", yellow: "#d9a520", gold: "#d9a520", yellow_light: "#e8c860",
+  blue: "#1f3f8f", blue_dark: "#14285c", dark_blue: "#14285c", blue_light: "#5a8fd0", light_blue: "#5a8fd0",
+  green: "#2f6b3a", green_dark: "#1d4526", dark_green: "#1d4526", green_light: "#5d9a4f", light_green: "#5d9a4f",
+  white: "#f7f3e8", black: "#1a1611", grey: "#7d7a72", gray: "#7d7a72",
+  grey_light: "#b5b1a8", light_grey: "#b5b1a8", grey_dark: "#4a4741", dark_grey: "#4a4741",
+  brown: "#6b4325", brown_light: "#9a6b3f", purple: "#5c2d7a", purple_dark: "#3d1d52",
+  pink: "#d77a9a", teal: "#2a7f7a", beige: "#d8c8a0",
 };
 
-/** Flag colour from the save (named colour, [r,g,b] or {rgb:[…]}) → CSS colour, or null. */
+/** h, s, v in 0..1 → [r, g, b] in 0..255. */
+function hsvToRgb(h, s, v) {
+  const i = Math.floor((((h % 1) + 1) % 1) * 6), f = (((h % 1) + 1) % 1) * 6 - i;
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  const [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+  return [r, g, b].map((x) => Math.round(x * 255));
+}
+
+/** Flag colour from the save (named colour, [r,g,b], {rgb:[…]}, {hsv:[…]} or {hsv360:[…]}) → CSS colour, or null. */
 export function flagColor(c) {
   if (typeof c === "string") return NAMED[c.toLowerCase()] ?? null;
+  const hsv = Array.isArray(c?.hsv) ? c.hsv : null, hsv360 = Array.isArray(c?.hsv360) ? c.hsv360 : null;
+  if (hsv && hsv.length >= 3 && hsv.slice(0, 3).every(has)) return `rgb(${hsvToRgb(hsv[0], hsv[1], hsv[2]).join(",")})`;
+  if (hsv360 && hsv360.length >= 3 && hsv360.slice(0, 3).every(has)) {
+    return `rgb(${hsvToRgb(hsv360[0] / 360, hsv360[1] / 100, hsv360[2] / 100).join(",")})`;
+  }
   const rgb = Array.isArray(c) ? c : Array.isArray(c?.rgb) ? c.rgb : null;
   if (rgb && rgb.length >= 3 && rgb.slice(0, 3).every(has)) {
     const unit = rgb.slice(0, 3).every((x) => x <= 1);
@@ -82,15 +104,17 @@ export function flagColor(c) {
 
 /** Header text and flag colours. Plain strings (set via textContent), not HTML. */
 export function masthead(model, names) {
-  const meta = model.meta ?? {};
   const tag = playerTag(model);
+  const meta = shownMeta(model, names);
   const gov = model.country?.government ? names.key(model.country.government) : null;
   const parts = [dateLabel(meta.date) ?? `Date ${NOT_IN_SAVE}`, gov, meta.rank ? tidy(meta.rank) : null].filter(Boolean);
-  const [c1, c2] = meta.flagColors ?? [];
+  // Header flag: stripes (f1), middle band (f2, the main colour), emblem box (f3).
+  const cols = [...new Set((meta.flagColors ?? []).map(flagColor).filter(Boolean))];
+  const f1 = cols[1] ?? cols[0] ?? "var(--ink)";
   return {
     title: meta.name ?? (tag ? names.country(tag) : `Country #${model.playerId}`),
     dateline: parts.join(" · "),
     version: meta.version ?? null, // null → the kicker leaves out "v…"
-    flag: [flagColor(c1) ?? "var(--ink)", flagColor(c2) ?? "var(--paper)"],
+    flag: [f1, cols.length > 1 ? cols[0] : "var(--paper)", cols[2] ?? f1],
   };
 }
