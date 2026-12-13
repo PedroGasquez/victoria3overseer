@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Victoria 3 Overseer</title>
-<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a debug-mode save file and it shows your country on six newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, and a status brief to copy into an AI chat. Everything is read locally in the browser; nothing is uploaded.">
+<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on six newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, and a status brief to copy into an AI chat. Everything is read locally in the browser; nothing is uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-900.css">
@@ -105,7 +105,7 @@ html{min-height:100%}body{min-height:100vh}
 <section id="start">
   <div class="kick">The Overseer's Gazette · Victoria 3</div>
   <h1>Victoria 3 Overseer</h1>
-  <div class="dateline">Your country at a glance, read from a debug save. Nothing leaves this page.</div>
+  <div class="dateline">Your country at a glance, read from your save. Nothing leaves this page.</div>
   <div class="drop" id="drop">
     <label class="btn" for="file">Open a save (.v3)</label>
     <input type="file" id="file" accept=".v3">
@@ -121,7 +121,6 @@ html{min-height:100%}body{min-height:100vh}
   <input type="file" id="gamedir" webkitdirectory multiple hidden>
   <p class="note nofs" hidden></p>
   <p class="note framed" hidden>Folder following needs the page opened directly: save it as victoria3-overseer.html and open that file in Chrome or Edge. <a href="#" data-act="download" hidden>Download this page</a> (if the download is blocked here, use the copy of the file you were given).</p>
-  <p class="note privnote" hidden></p>
   <p class="note ghint" hidden></p>
   <p class="note gnote" hidden>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
   <p class="note fsonly" hidden>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
@@ -144,7 +143,6 @@ html{min-height:100%}body{min-height:100vh}
         <button class="lnk" data-act="game" hidden>Game folder</button>
         <label class="lnk" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
         <a class="lnk" href="#" data-act="download" hidden title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
-        <span class="hnote privnote" hidden></span>
         <button class="lnk warn" data-act="reconnect" hidden>Reconnect folder</button>
       </div>
       <div class="hnote" id="hnote" aria-live="polite"></div>

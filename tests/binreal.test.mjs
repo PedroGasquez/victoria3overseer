@@ -1,14 +1,18 @@
-// Real binary saves with the private code table. Skipped when the saves or
-// private/vic3-*-tokens.json are absent (the table is never committed).
+// Real binary saves with the code table (tables/, else private/). Skipped when
+// the saves or the table are absent.
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { Jomini } from "jomini";
 import { parseSave } from "../src/parse.js";
 
-const PRIVATE = new URL("../private/", import.meta.url);
-const tableFile = existsSync(PRIVATE) ? readdirSync(PRIVATE).find((f) => /^vic3-.*-tokens\.json$/.test(f)) : undefined;
-const table = tableFile ? JSON.parse(readFileSync(new URL(tableFile, PRIVATE), "utf8")) : null;
+// The code table: tables/ (in the repository), falling back to private/.
+const tableIn = (dir) => {
+  const u = new URL(`../${dir}/`, import.meta.url);
+  const f = existsSync(u) ? readdirSync(u).find((x) => /^vic3-.*-tokens\.json$/.test(x)) : undefined;
+  return f ? JSON.parse(readFileSync(new URL(f, u), "utf8")) : null;
+};
+const table = tableIn("tables") ?? tableIn("private");
 
 const DEBUG = "/mnt/user-data/uploads/debugmode.v3";
 const SPAIN = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3";

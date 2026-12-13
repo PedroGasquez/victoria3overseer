@@ -15,7 +15,7 @@ import * as diplomacy from "./views/diplomacy.js";
 import * as brief from "./views/brief.js";
 
 /* global __WORKER_SRC__, __TABLE_VERSION__ */
-// Private build only: game version of the injected binary-save code table (null in the public build).
+// Game version of the binary-save code table built in (null in a --no-table build).
 const TABLE_VERSION = typeof __TABLE_VERSION__ === "string" ? __TABLE_VERSION__ : null;
 // The page as loaded, captured before init() changes the DOM; "Download this page" saves it
 // (the page is self-contained, so this copy works when opened directly).
@@ -44,7 +44,6 @@ export const state = {
 
 export const FOLLOW_MS = 5000;
 export const NO_FS_NOTE = "Firefox/Safari: drag a save in instead";
-export const PRIVATE_NOTE = "Personal build: contains the private code table, don't share or publish this file.";
 export const FRAMED_NOTE = "Folder following needs the page opened directly: download this page and open it in Chrome or Edge.";
 export const GAME_INPUT = "Choose folder (upload-free)";
 export const GAME_HINT = `If Chrome said it can't open this folder (Steam in Program Files), use '${GAME_INPUT}' instead.`;
@@ -234,11 +233,6 @@ function setFolderMode({ picker, framed }) {
   showBtns("game", picker);
   showBtns("gameinput", !picker);
   showBtns("download", framed);
-  // The private build's "Download this page" copies the code table: say so next to it.
-  document.querySelectorAll(".privnote").forEach((n) => {
-    n.textContent = PRIVATE_NOTE;
-    n.hidden = !framed || TABLE_VERSION === null;
-  });
   document.querySelectorAll(".framed").forEach((n) => { n.hidden = !framed; });
   document.querySelectorAll(".nofs").forEach((n) => { n.hidden = picker || framed; n.textContent = NO_FS_NOTE + "."; });
   document.querySelectorAll(".gnote").forEach((n) => { n.hidden = picker; });
@@ -468,7 +462,7 @@ function init() {
   $("#gamedir").addEventListener("change", onGameInput);
   $("#country").addEventListener("change", (e) => selectCountry(Number(e.target.value)));
   if (TABLE_VERSION !== null) {
-    $("#savehint").textContent = `Normal, Ironman and debug saves all work in this build (binary saves: code table for game version ${TABLE_VERSION || "unknown"}).`;
+    $("#savehint").textContent = `Normal, Ironman and debug saves all work (code table for game version ${TABLE_VERSION || "unknown"}).`;
   }
   if (fs.picker) restore();
   $("#file").addEventListener("change", (e) => {

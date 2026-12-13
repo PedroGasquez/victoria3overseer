@@ -3,4 +3,3 @@ dist/
 .superpowers/
 __pycache__/
 private/
-dist-private/

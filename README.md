@@ -19,11 +19,8 @@ are shipped with this project.
 
 ## Step by step
 
-**1. Turn on debug saves (once).** In Steam, right-click Victoria 3 › Properties ›
-Launch options and add `-debug_mode`. Normal and Ironman saves are binary and
-can't be read.
-
-![Step 1: add -debug_mode to the launch options](docs/img/1-debug-mode.png)
+**1. Find your save.** Normal, Ironman and debug saves all work. Saves are in
+`Documents\Paradox Interactive\Victoria 3\save games`.
 
 **2. Open your save.** Drag a `.v3` file onto the page or click **Open save**. In
 Chrome or Edge, **Follow save folder** reloads the newest save on every autosave.
@@ -109,38 +106,38 @@ entries. The save does not label those entries, and the same amount can appear i
 both (likely money that passes through), so both totals may include pass-through
 items. The balance (income minus expenses) is not affected by such an item.
 
-## How to make a debug (text) save
-
-Normal and Ironman saves are binary, and Paradox does not publish that format,
-so the public page cannot read them (see the next section). Saves made in debug
-mode are plain text.
-
-1. In Steam, right-click Victoria 3 and open **Properties**.
-2. Under **General**, find **Launch options** and add `-debug_mode`.
-3. Start the game and save as usual.
-
-Debug mode may affect achievements, so you may prefer to use it on a separate
-playthrough. If you open a binary save, the page says so and explains this.
-
 ## Normal and Ironman saves
 
-The public page (the one on GitHub Pages and in `dist/index.html`) reads text
-saves only, so it needs `-debug_mode` as described above.
+Normal and Ironman saves are binary. Paradox does not publish that format: the
+file stores numeric codes in place of key names. The page reads these saves
+with a code table (`tables/vic3-1.15.3-tokens.json`) that maps the codes to
+names. The table was rebuilt from the author's own pair of saves for game
+version 1.15.3: a normal save and a `-debug_mode` (text) save of the same
+moment, compared value by value.
 
-The code can also read binary saves (normal and Ironman), but only with a code
-table that maps the binary format's numeric codes to key names. That table is
-not distributed with this project. With a table at
-`private/vic3-<version>-tokens.json` (or a path in `OVERSEER_TOKENS`),
-`npm run build:private` writes `dist-private/index.html`, which reads binary
-saves as well. That page contains the table, so keep it to yourself and do not
-publish it. A table matches one game version; if a save comes from another
-version, the page still tries to read it and says in the header that some
-values may be missing.
+A game patch can add or renumber codes, so a new patch may need a new table. If
+a save comes from another game version than the table, the page still reads it
+and says in the header that some values may be missing.
 
 In multiplayer saves the page shows a **Country:** list of the player countries
 in the save. It starts with the country the save belongs to when it can tell
 (from the save's name and flag), otherwise with the first player, and it
 remembers the country you pick for the next save you open.
+
+### Contributing a table for a new game version
+
+Open an issue with two saves of the same moment from that game version: a
+normal save, and a save made with `-debug_mode` in the launch options (In Steam,
+right-click Victoria 3 › **Properties** › **General** › **Launch options**). The
+easiest way is to save, quit, add `-debug_mode`, load that save and, without unpausing, save it again
+under another name. Debug mode may affect achievements, so you may prefer to do
+this on a separate playthrough.
+
+### Debug (text) saves
+
+Saves made with `-debug_mode` are plain text and work without a table. They are
+the fallback when a save is too new for the table. `npm run build -- --no-table`
+builds a page without the table that reads text saves only.
 
 ## Privacy
 
@@ -150,8 +147,8 @@ cdn.jsdelivr.net). The page never writes to your saves or game files.
 
 ## Limits
 
-- The public page reads text saves only; binary and Ironman saves need a private
-  build with a code table (see above).
+- Binary (normal and Ironman) saves need a code table for their game version; the
+  repository has one for 1.15.3 (see above).
 - Mods are not supported. Names come from the base game folder, so modded
   goods, buildings or countries may show up under their raw keys or be wrong.
 - Folder following needs a Chromium browser such as Chrome or Edge, with the page
@@ -166,8 +163,8 @@ cdn.jsdelivr.net). The page never writes to your saves or game files.
 ```
 npm install
 npm test        # unit tests (node --test tests/*.test.mjs)
-npm run build   # bundles src/ into dist/index.html (public: no code table)
-npm run build:private  # dist-private/index.html with private/vic3-*-tokens.json (never publish)
+npm run build   # bundles src/ and the code table into dist/index.html
+npm run build:text  # same as npm run build -- --no-table: text (debug) saves only
 npm run e2e     # end-to-end check of dist/index.html in headless Chromium
 ```
 
@@ -176,18 +173,22 @@ saves that are not in the repo: a text save at
 `/mnt/user-data/uploads/debugmode.v3` and a binary save at
 `/mnt/user-data/uploads/46b169cc-autosave_exit.v3` (edit the paths at the top of
 `tests/e2e.py`). Without them it prints "skip" and does nothing. Run
-`npm run build` first. It writes screenshots of the six views to `/tmp`. It also
+`npm run build` first. It writes screenshots of the six views to `/tmp`.
+The code table comes from `$OVERSEER_TOKENS` if set, else the newest
+`tables/vic3-*-tokens.json`. It also
 loads the page in a cross-origin sandboxed `<iframe>` (with and without
 `allow-same-origin`) to check the framed mode, the self-download, parsing in a
-frame and the folder input. When `private/vic3-*-tokens.json` and the binary
-multiplayer save `/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3` exist, it
-also builds the private page and checks binary saves and the **Country:** list.
+frame and the folder input. With the binary multiplayer save
+`/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3` it also checks binary saves
+and the **Country:** list, and it builds a `--no-table` page to check the
+`-debug_mode` message for binary saves.
 
 ### Architecture
 
 A save goes through these steps: `src/envelope.js` reads the `SAV01` header and
-decides whether it is text (plain, or zipped text) or binary. For text, the
-bytes go to a Web Worker (`src/parse.worker.js`) that parses them with
+decides whether it is text (plain, or zipped text) or binary. The bytes go to a
+Web Worker (`src/parse.worker.js`); for binary saves `src/binary.js` first turns
+the gamestate into text with the code table. The worker parses the text with
 [jomini](https://github.com/rakaly/jomini) compiled to WebAssembly. `src/extract.js`
 pulls out only what the views need and builds a compact model. The views in
 `src/views/` render that model together with a `Names` object from
