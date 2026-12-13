@@ -1,14 +1,15 @@
 // Bundle src/ into one self-contained page:
 // worker (jomini es build, WASM inlined) → string → Blob URL inside app.js → inline <script>.
 //
-//   node build.mjs            public build → dist/index.html (debug/text saves only, no code table)
-//   node build.mjs --private  private build → dist-private/index.html, also reads binary saves.
-//                             Code table: $OVERSEER_TOKENS, else private/vic3-*-tokens.json.
-//                             Only --private selects this build; OVERSEER_TOKENS just names the file.
+//   node build.mjs             dist/index.html with the code table, so it reads normal,
+//                              Ironman and debug saves. Table: $OVERSEER_TOKENS, else the
+//                              newest tables/vic3-*-tokens.json, else private/vic3-*-tokens.json.
+//   node build.mjs --no-table  dist/index.html without a table: text (debug) saves only.
+//   --out <file>               write somewhere else than dist/index.html.
 //                             The table is not distributed; never publish this page.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_RAW_TOTAL_UNDER } from "./src/binary.js";
 
@@ -30,14 +31,21 @@ const common = {
   absWorkingDir: ROOT,
 };
 
-/** Code table path: $OVERSEER_TOKENS, else the newest private/vic3-*-tokens.json, else null. */
-export function findTokens(env = process.env) {
+const list = (dir) => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir)) : []);
+
+/**
+ * Code table path: $OVERSEER_TOKENS, else the newest tables/vic3-*-tokens.json,
+ * else the newest private/vic3-*-tokens.json, else null.
+ * listing: {tables, private} file names (tests); read from disk when absent.
+ */
+export function findTokens(env = process.env, listing = null) {
   if (env.OVERSEER_TOKENS) return env.OVERSEER_TOKENS;
-  const dir = join(ROOT, "private");
-  if (!existsSync(dir)) return null;
-  const files = readdirSync(dir).filter((f) => /^vic3-.*-tokens\.json$/.test(f))
-    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-  return files.length ? join(dir, files.at(-1)) : null;
+  for (const dir of ["tables", "private"]) {
+    const files = (listing?.[dir] ?? list(dir)).filter((f) => /^vic3-.*-tokens\.json$/.test(f))
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    if (files.length) return join(ROOT, dir, files.at(-1));
+  }
+  return null;
 }
 
 /**
@@ -76,30 +84,30 @@ export async function buildHtml({ tokens = null } = {}) {
   const html = readFileSync(join(ROOT, "src/index.html"), "utf8");
   if (!html.includes(TAG)) throw new Error("src/index.html: app script tag not found");
   const out = html.replace(TAG, () => `<script>${appSrc}</script>`);
-  if (!table && out.includes(TOKENS_MARK)) throw new Error("public build contains a code table");
+  if (!table && out.includes(TOKENS_MARK)) throw new Error("--no-table build contains a code table");
   return out;
 }
 
-/** Only --private (npm run build:private) selects the private build. */
-export const wantsPrivate = (argv) => argv.includes("--private");
-
 async function main(argv) {
-  const priv = wantsPrivate(argv);
+  const noTable = argv.includes("--no-table");
+  const o = argv.indexOf("--out");
+  const outFile = o >= 0 && argv[o + 1] ? resolve(argv[o + 1]) : join(ROOT, "dist", "index.html");
   let tokens = null;
-  if (priv) {
+  if (!noTable) {
     const file = findTokens();
     if (!file || !existsSync(file)) {
-      console.error("No code table: set OVERSEER_TOKENS=path or put private/vic3-<version>-tokens.json in place.");
+      console.error(file
+        ? `Code table not found: ${file}`
+        : "No code table: put tables/vic3-<version>-tokens.json in place, set OVERSEER_TOKENS=path, or build with --no-table.");
       process.exit(1);
     }
     tokens = JSON.parse(readFileSync(file, "utf8"));
     console.log(`code table ${file} (game version ${tokens.version ?? "?"}, ${Object.keys(tokens.tokens ?? {}).length} tokens)`);
   }
   const html = await buildHtml({ tokens });
-  const dir = join(ROOT, priv ? "dist-private" : "dist");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "index.html"), html);
-  console.log(`${priv ? "dist-private" : "dist"}/index.html ${(html.length / 1024).toFixed(0)} KB${priv ? " (PRIVATE: contains the code table, do not publish)" : ""}`);
+  mkdirSync(dirname(outFile), { recursive: true });
+  writeFileSync(outFile, html);
+  console.log(`${outFile} ${(html.length / 1024).toFixed(0)} KB${noTable ? " (no code table: text saves only)" : ""}`);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await main(process.argv.slice(2));

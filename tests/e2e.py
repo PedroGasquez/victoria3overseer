@@ -1,23 +1,24 @@
 """End-to-end check of the built page (dist/index.html) in headless Chromium.
 
 Run: npm run build && npm run e2e   (needs Python Playwright + chromium; skips without the test saves)
+dist/index.html is the default build, with the code table from tables/.
 
 A. Open the real debug save via #file, screenshot all six views (/tmp/t6-view-N.png), no page errors.
-B. Open a binary save: the binary message appears, the Spain overview stays.
+B. Open the binary (normal) Spain save: it is read, Kingdom of Spain, no Country select.
 C. Folder following with a stub showDirectoryPicker (fake directory handles served from the same saves):
-   follow → newest loads; a newer binary save → message, previous save stays, not re-parsed on the
+   follow → newest loads; a newer broken save → message, previous save stays, not re-parsed on the
    next poll; game folder → names re-render without re-parsing (view, state and brief choices kept);
    permission lost → "Reconnect folder"; a cancelled/refused game picker → upload-free fallback hint.
 D. No File System Access API: folder buttons hidden, note, upload-free game folder input offered.
 E. Inside a cross-origin sandboxed <iframe> (like a Claude artifact), with and without
    allow-same-origin: Follow hidden, framed note + working "Download this page", a save still
    parses (WASM in the blob worker), and <input webkitdirectory> reads a temp game folder.
-F. Private build (only when private/vic3-*-tokens.json exists; built here with build.mjs --private):
-   binary UK multiplayer save → United Kingdom with a coloured flag, "Country:" select, switch to
-   Prussia and back without re-parsing, choice remembered across a reload; Spain binary → no select;
-   a save from another game version → header warning. Screenshots /tmp/bin-e2e-*.png.
+F. Binary saves on dist/index.html: the start hint names the table's game version; the binary UK
+   multiplayer save → United Kingdom with a coloured flag, "Country:" select, switch to Prussia
+   and back without re-parsing, choice remembered across a reload; Spain binary → no select; a save
+   from another game version → header warning. Screenshots /tmp/bin-e2e-*.png.
+G. A --no-table build (built here into a temp file): a binary save shows the -debug_mode message.
 """
-import glob
 import io
 import os
 import subprocess
@@ -34,7 +35,6 @@ PAGE = (ROOT / "dist" / "index.html").as_uri()
 SAVE = "/mnt/user-data/uploads/debugmode.v3"
 BINARY = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3"
 UK = "/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3"
-PRIVATE_PAGE = (ROOT / "dist-private" / "index.html").as_uri()
 FAKE = "src:"
 PARENT = "http://parent.test/"  # two different origins, both served by page.route (no server)
 FRAMED = "http://overseer.test/index.html"  # stub files backed by File objects from a hidden <input type=file> (no network)
@@ -147,7 +147,6 @@ def framed_run(browser, html, sandbox, gamedir):
     note = frame.text_content(".framed")
     check(frame.is_visible(".framed") and "open that file in Chrome or Edge" in note,
           f"[{tag}] framed note shown: {note!r}")
-    check(frame.is_hidden(".privnote"), f"[{tag}] public build: no personal-build note next to Download")
     check(frame.is_hidden(".nofs") and frame.is_visible('#start [data-act="gameinput"]'),
           f"[{tag}] upload-free game input offered, no Firefox/Safari note")
     page.screenshot(path=f"/tmp/t6-framed-start-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
@@ -208,12 +207,12 @@ def main():
         check(len(page.inner_html("#v6")) > 100, "brief view rendered")
         page.keyboard.press("1")
 
-        # ---------- B. binary save: message, Spain stays ----------
+        # ---------- B. binary (normal) save: read with the code table ----------
+        page.evaluate("document.querySelector('#cname').textContent = ''")
         page.set_input_files("#file", BINARY)
-        page.wait_for_selector("#err:not([hidden])", timeout=60000)
-        err = page.text_content("#err")
-        check("binary save" in err and "-debug_mode" in err and "last good save stays" in err, f"binary message: {err!r}")
-        check(page.text_content("#cname") == title and page.is_visible("#v1.on .card"), "Spain overview remains")
+        page.wait_for_function("document.querySelector('#cname').textContent === 'Kingdom of Spain'", timeout=120000)
+        check(page.is_hidden("#err") and page.is_hidden("#cpick"), "binary Spain save read: no error, no Country select")
+        check("46b169cc-autosave_exit.v3" in page.inner_text("#live"), "live box names the binary save")
         page.screenshot(path="/tmp/t6-binary.png")
         page.close()
 
@@ -235,14 +234,15 @@ def main():
         check("debugmode.v3" in live, f"following loads the newest .v3: {live!r}")
         check(page.evaluate("__parses") == 1, "older save in the folder was not parsed")
 
-        # a newer save that cannot be read (binary): message, previous save stays, no retry loop
-        page.evaluate(f"""() => __saves.children.push(__file("autosave.v3", "{FAKE}binary.v3", 3000))""")
+        # a newer save that cannot be read (broken zip): message, previous save stays, no retry loop
+        page.evaluate("""() => __saves.children.push(__file("autosave.v3", "SAV0103ffff\\nnot a zip", 3000))""")
         page.wait_for_selector("#err:not([hidden])", timeout=20000)
-        check("binary save" in page.text_content("#err"), "followed binary save → binary message")
+        err = page.text_content("#err")
+        check("Could not read autosave.v3" in err and "last good save stays" in err, f"followed broken save → message: {err!r}")
         check(page.text_content("#cname") == title and "debugmode.v3" in page.inner_text("#live"),
               "followed failure keeps the last good save on screen")
         n = page.evaluate("__parses")
-        check(n == 2, f"binary save parsed once ({n})")
+        check(n == 2, f"broken save parsed once ({n})")
         time.sleep(6.5)  # one more poll
         check(page.evaluate("__parses") == n, "the same broken (name, lastModified) is not parsed again")
 
@@ -363,8 +363,11 @@ def main():
         for sandbox in ["allow-scripts allow-downloads allow-same-origin", "allow-scripts allow-downloads"]:
             framed_run(browser, html, sandbox, gamedir)
 
-        # ---------- F. private build: binary saves, multiplayer select ----------
-        private_run(browser, errors)
+        # ---------- F. binary saves, multiplayer select ----------
+        binary_run(browser, errors)
+
+        # ---------- G. --no-table build: binary save → -debug_mode message ----------
+        no_table_run(browser, errors)
         browser.close()
 
     check(not errors, f"no page errors {errors}")
@@ -390,22 +393,36 @@ def patched_version_save(src, old=b"1.15.3", new=b"1.15.9"):
     return str(path)
 
 
-def private_run(browser, errors):
-    if not glob.glob(str(ROOT / "private" / "vic3-*-tokens.json")):
-        print("skip F: no private code table")
-        return
+def no_table_run(browser, errors):
+    out = Path(tempfile.mkdtemp(prefix="v3notable-")) / "index.html"
+    subprocess.run(["node", "build.mjs", "--no-table", "--out", str(out)], cwd=ROOT, check=True)
+    page = browser.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.goto(out.as_uri())
+    hint = page.text_content("#savehint")
+    check("-debug_mode" in hint and "Ironman" not in hint, f"--no-table build: text-saves hint: {hint!r}")
+    page.set_input_files("#file", BINARY)
+    page.wait_for_function("/binary save/.test(document.querySelector('#busy').textContent)", timeout=60000)
+    busy = page.text_content("#busy")
+    check("-debug_mode" in busy and page.is_hidden("#app"), f"--no-table build: binary save → debug message: {busy!r}")
+    page.screenshot(path="/tmp/bin-e2e-no-table.png")
+    page.close()
+
+
+def binary_run(browser, errors):
     if not os.path.exists(UK):
         print("skip F: UK binary save not found")
         return
-    subprocess.run(["node", "build.mjs", "--private"], cwd=ROOT, check=True)
     ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
     page.add_init_script(INIT)
-    page.goto(PRIVATE_PAGE)
+    page.goto(PAGE)
     hint = page.text_content("#savehint")
-    check("Normal, Ironman and debug saves all work" in hint, f"private build start note: {hint!r}")
+    check("Normal, Ironman and debug saves all work" in hint and "1.15.3" in hint, f"start hint: {hint!r}")
+    check("read from your save" in page.text_content("#start .dateline"), "subtitle: read from your save")
 
     t0 = time.time()
     page.set_input_files("#file", UK)
@@ -460,20 +477,6 @@ def private_run(browser, errors):
     check("1.15.9" in warn and "1.15.3" in warn and "some values may be missing" in warn, f"version warning: {warn!r}")
     page.screenshot(path="/tmp/bin-e2e-warning.png")
     ctx.close()
-
-    # framed mode (picker refused) in the private build: Download page comes with the personal-build note
-    page = new_page(browser, errors)
-    page.goto(PRIVATE_PAGE)
-    check(page.is_hidden(".privnote"), "private build at top level: no download note (no download button)")
-    page.evaluate("""() => { window.showDirectoryPicker = async () => {
-      throw new DOMException("Cross origin sub frames aren't allowed to show a file picker.", "SecurityError"); }; }""")
-    page.click('#start [data-act="follow"]')
-    page.wait_for_selector('.framed [data-act="download"]:not([hidden])')
-    notes = page.eval_on_selector_all(".privnote", "ns => ns.filter(n => !n.hidden).map(n => n.textContent)")
-    check(page.is_visible('#start .privnote') and notes and all(
-        t == "Personal build: contains the private code table, don't share or publish this file." for t in notes),
-          f"private build: download note shown next to Download this page: {notes}")
-    page.close()
 
 
 if __name__ == "__main__":

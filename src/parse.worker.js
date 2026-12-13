@@ -1,7 +1,7 @@
 // Web Worker: message {bytes: ArrayBuffer, preferTag?: string} → posts the parseSave
 // result ({ok:true, model, models, defaultId} | {ok:false, reason, message}).
 // Requests are handled in order, one at a time, so replies match the order of the messages.
-// The private build injects the binary-save code table here; the public build has none.
+// build.mjs injects the binary-save code table here (none in a --no-table build).
 import { Jomini } from "jomini";
 import { parseSave } from "./parse.js";
 
