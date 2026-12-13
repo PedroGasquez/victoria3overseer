@@ -1,5 +1,6 @@
 // Bundle src/ into one self-contained page:
-// worker (jomini es build, WASM inlined) → string → Blob URL inside app.js → inline <script>.
+// worker (jomini es build, WASM inlined) → string → Blob URL inside app.js → inline <script>;
+// the map worker (provinces.png → region raster) is inlined the same way.
 //
 //   node build.mjs             dist/index.html with the code table, so it reads normal,
 //                              Ironman and debug saves. Table: $OVERSEER_TOKENS, else the
@@ -68,12 +69,14 @@ export async function buildHtml({ tokens = null } = {}) {
     define: { __TOKENS_JSON__: table ? JSON.stringify(JSON.stringify(table)) : "null" },
   });
   const workerSrc = worker.outputFiles[0].text;
+  const mapWorker = await build({ ...common, entryPoints: ["src/map.worker.js"] });
 
   const app = await build({
     ...common,
     entryPoints: ["src/app.js"],
     define: {
       __WORKER_SRC__: JSON.stringify(workerSrc),
+      __MAP_WORKER_SRC__: JSON.stringify(mapWorker.outputFiles[0].text),
       __TABLE_VERSION__: table ? JSON.stringify(String(table.version ?? "")) : "null",
     },
   });

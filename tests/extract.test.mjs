@@ -69,6 +69,24 @@ describe("helpers", () => {
   });
 });
 
+describe("extractAllStates", () => {
+  test("country states lists → [{region, country}] via the region lookup; missing regions skipped", () => {
+    const db = { 0: "none", 7: { states: [1, 2] }, 8: { states: 3 }, 9: { definition: "X" } };
+    const regions = { 1: "STATE_A", 2: "STATE_B", 3: "STATE_A" };
+    assert.deepEqual(X.extractAllStates(db, (sid) => regions[sid]), [
+      { region: "STATE_A", country: 7 }, { region: "STATE_B", country: 7 }, { region: "STATE_A", country: 8 },
+    ]);
+    assert.deepEqual(X.extractAllStates(db, () => undefined), []);
+  });
+  test("extractState: a count missing inside pop_statistics is 0 (the game omits zeros); no pop_statistics → null", () => {
+    const s = X.extractState(1, { pop_statistics: { population_salaried_workforce: 40 } });
+    assert.equal(s.salaried, 40);
+    assert.equal(s.lower, 0);
+    const none = X.extractState(1, {});
+    for (const k of ["lower", "middle", "upper", "radicals", "loyalists", "unemployed", "salaried"]) assert.equal(none[k], null, k);
+  });
+});
+
 describe("wars", () => {
   test("live player wars only; side from country_records or initiators; single participant accepted", () => {
     const db = {
@@ -232,6 +250,17 @@ describe("real debug save (Spain)", { skip: !existsSync(REAL) }, () => {
     const rad = m.movements.find((x) => x.id === 16778070);
     assert.equal(rad.ideology, "ideology_radical_movement");
     near(rad.radicalism, 0.46178, 1e-9);
+  });
+  test("allStates: every state in the save as {region, country}, shared by all models", () => {
+    assert.equal(m.allStates.length, 913);
+    assert.ok(m.allStates.some((x) => x.region === "STATE_NEW_CASTILE" && x.country === 38));
+    assert.equal(m.allStates.filter((x) => x.country === 38).length, 20);
+    assert.ok(m.allStates.every((x) => typeof x.region === "string" && Number.isInteger(x.country)));
+    assert.deepEqual(Object.keys(m.allStates[0]).sort(), ["country", "region"]);
+  });
+  test("state salaried workforce", () => {
+    const nc = m.states.find((s) => s.region === "STATE_NEW_CASTILE");
+    assert.ok(nc.salaried > 0 && nc.salaried < nc.lower + nc.middle + nc.upper, String(nc.salaried));
   });
   test("no pops arrays in the model", () => {
     const s = JSON.stringify(m);

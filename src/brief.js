@@ -44,8 +44,8 @@ function data(model, names, key) {
     };
   }
   if (key === "states") {
-    const pop = (s) => s.lower + s.middle + s.upper;
-    return [...(model.states ?? [])].sort((a, b) => pop(b) - pop(a)).map((s) => ({
+    const pop = (s) => sumOrNull([s.lower, s.middle, s.upper]); // null: not in save
+    return [...(model.states ?? [])].sort((a, b) => (pop(b) ?? -1) - (pop(a) ?? -1)).map((s) => ({
       state: s.region ? names.state(s.region) : `State #${s.id}`,
       pops: pop(s), radicals: s.radicals, unemployed: s.unemployed,
       buildings: (model.buildings ?? []).filter((b) => b.state === s.id).length,

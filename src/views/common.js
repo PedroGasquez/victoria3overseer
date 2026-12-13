@@ -1,5 +1,7 @@
-// Shared pieces for the six view renderers (ported from proto/template.html).
+// Shared pieces for the view renderers (ported from proto/template.html).
 import { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE } from "../format.js";
+/** A state's population, or null when the save has no pop counts for it. */
+export const statePop = (s) => sumOrNull([s.lower, s.middle, s.upper]);
 import { tidy } from "../names.js";
 import { shownMeta } from "../players.js";
 
@@ -44,12 +46,12 @@ export function spark(vals, w = 640, h = 170, color = "var(--c1)") {
   return `<svg viewBox="0 0 ${w} ${h}" width="100%">${ticks}<path d="${d} L${x(n - 1)},${h - 20} L${x(0)},${h - 20}Z" fill="${color}" opacity=".08"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2.2"/><circle cx="${x(n - 1)}" cy="${y(v[n - 1])}" r="4" fill="${color}"/></svg>`;
 }
 
-/** Player states with population and their buildings, most populous first. */
+/** Player states with population (null when not in save) and their buildings, most populous first. */
 export function playerStates(model) {
   const blds = model.buildings ?? [];
   return (model.states ?? [])
-    .map((s) => ({ ...s, pop: s.lower + s.middle + s.upper, blds: blds.filter((b) => b.state === s.id) }))
-    .sort((a, b) => b.pop - a.pop);
+    .map((s) => ({ ...s, pop: statePop(s), blds: blds.filter((b) => b.state === s.id) }))
+    .sort((a, b) => (b.pop ?? -1) - (a.pop ?? -1));
 }
 
 export const stateName = (model, N, id) => {

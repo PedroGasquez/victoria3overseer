@@ -122,6 +122,8 @@ function buildModels(q, opts) {
   const tags = X.extractTags(raw.country_manager);
   const greatPowers = X.extractGreatPowers(raw.country_rankings);
   const metaId = X.metaCountry(players, countries, raw.meta_data);
+  // One shared list (not one per model): structured clone keeps it shared.
+  const allStates = X.extractAllStates(raw.country_manager, (sid) => at(`/states/database/${sid}/region`));
   const models = {};
   for (const p of players) {
     const playerId = p.country;
@@ -143,6 +145,7 @@ function buildModels(q, opts) {
       tags,
       country: X.extractCountry(countries[playerId]),
       states,
+      allStates, // [{region, country}] for every state in the save (map view)
       buildings: X.extractBuildings(raw.building_manager, stateIds),
       igs: X.extractIgs(raw.interest_groups, playerId),
       laws: X.extractLaws(raw.laws, playerId),

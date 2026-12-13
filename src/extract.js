@@ -207,11 +207,12 @@ export function extractCountry(c) {
 
 /**
  * One state block → Model state. Pop counts absent from pop_statistics are 0
- * (the game omits zero values); land/infra fields absent stay null.
+ * (the game omits zero values); with no pop_statistics at all they are null
+ * (not in save). Land/infra fields absent stay null.
  */
 export function extractState(id, s) {
-  const ps = pick(s, "pop_statistics") ?? {};
-  const cnt = (k) => num(ps[k]) ?? 0;
+  const ps = pick(s, "pop_statistics");
+  const cnt = (k) => (isObj(ps) ? num(ps[k]) ?? 0 : null);
   return {
     id,
     region: pick(s, "region"),
@@ -225,7 +226,25 @@ export function extractState(id, s) {
     radicals: cnt("population_radicals"),
     loyalists: cnt("population_loyalists"),
     unemployed: cnt("population_unemployed_workforce"),
+    salaried: cnt("population_salaried_workforce"),
   };
+}
+
+/**
+ * Every state in the save, compactly, for the map (owner colours, regions
+ * split between countries): country_manager.database → [{region, country}].
+ * regionOf(stateId) → the state's region key (e.g. "STATE_HOME_COUNTIES") or
+ * undefined; states without one are skipped.
+ */
+export function extractAllStates(countryDb, regionOf) {
+  const out = [];
+  for (const [country, c] of entries(countryDb)) {
+    for (const sid of asArray(c.states)) {
+      const region = regionOf(sid);
+      if (typeof region === "string") out.push({ region, country });
+    }
+  }
+  return out;
 }
 
 /** building_manager.database → buildings located in the given states. */

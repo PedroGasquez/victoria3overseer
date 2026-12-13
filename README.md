@@ -90,7 +90,7 @@ English localisation and goods files are read, and the folder is not remembered,
 so choose it again on your next visit. Picking the `game` folder instead of
 `Victoria 3` makes the browser list fewer files.
 
-Keys `1`–`6` switch views:
+Keys `1`–`7` switch views:
 
 1. **Overview**: country name, date, GDP and prestige history, society, government, and a list of things that need attention.
 2. **Economy**: where the state's money goes and comes from, market prices, private investment.
@@ -98,6 +98,12 @@ Keys `1`–`6` switch views:
 4. **Politics**: laws in force, interest groups by clout, and political movements.
 5. **Diplomacy**: great powers, pacts, best and worst relations, and wars.
 6. **Copy brief**: choose the sections and Markdown or JSON, then copy.
+7. **Map**: your states coloured by population, radicals, loyalists, unemployment,
+   infrastructure use, building levels or owner. Needs the game folder: the map is
+   drawn from its `map_data` (nothing is uploaded). Colours are per state region, so a
+   region split between several countries is shaded whole and hatched. Hover a state
+   for its value; click it to open it in **States**. **Fit my states** fits your main
+   group of states (for a worldwide empire, the home cluster); **World** shows everything.
 
 Anything the save does not contain is shown as "not in save" instead of a guess.
 
@@ -173,7 +179,7 @@ saves that are not in the repo: a text save at
 `/mnt/user-data/uploads/debugmode.v3` and a binary save at
 `/mnt/user-data/uploads/46b169cc-autosave_exit.v3` (edit the paths at the top of
 `tests/e2e.py`). Without them it prints "skip" and does nothing. Run
-`npm run build` first. It writes screenshots of the six views to `/tmp`.
+`npm run build` first. It writes screenshots of the seven views and the map to `/tmp`.
 The code table comes from `$OVERSEER_TOKENS` if set, else the newest
 `tables/vic3-*-tokens.json`. It also
 loads the page in a cross-origin sandboxed `<iframe>` (with and without
@@ -196,7 +202,9 @@ pulls out only what the views need and builds a compact model. The views in
 folder. `src/follow.js` holds the folder-following and game-folder logic
 (the game folder comes from a directory handle or from an
 `<input webkitdirectory>` file list), independent of the DOM so it can be
-unit-tested. `src/env.js` decides whether folder pickers can be used (not inside a
+unit-tested. `src/map/` turns `map_data/state_regions` and `provinces.png` into a
+region raster (decoded once in a second worker, `src/map.worker.js`) and colours it
+per metric; `src/views/map.js` draws it. `src/env.js` decides whether folder pickers can be used (not inside a
 frame). `build.mjs` uses esbuild to
 inline the app, the worker and the WASM into one HTML file. See
 `docs/design.md` for the design notes.

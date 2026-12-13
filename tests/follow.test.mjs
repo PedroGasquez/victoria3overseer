@@ -351,3 +351,59 @@ describe("readGameFolder from a file list (<input webkitdirectory>)", () => {
     assert.deepEqual(progress[progress.length - 1], [50, 50]);
   });
 });
+
+describe("readGameFolder: map files", () => {
+  const png = "PNGBYTES";
+  const regions = `﻿STATE_A = { id = 1 provinces = { "x0000FF" } }\n`;
+  const seas = `STATE_SEA = { id = 3000 provinces = { "x000009" } }\n`;
+  const loc = `l_english:\n ESP:0 "Spain"\n`;
+
+  test("directory handle: provinces.png as a file (not read as text), state_regions texts", async () => {
+    const pngH = fileH("provinces.png", { text: png });
+    const g = dirH("game", [
+      dirH("localization", [dirH("english", [fileH("a_l_english.yml", { text: loc })])]),
+      dirH("map_data", [pngH, fileH("rivers.png"), dirH("state_regions", [fileH("99_seas.txt", { text: seas }), fileH("00_a.txt", { text: regions }), fileH("x.md", { text: "no" })])]),
+    ]);
+    const r = await readGameFolder(g);
+    assert.equal(r.loc.ESP, "Spain");
+    assert.deepEqual(r.mapMissing, []);
+    assert.equal(await r.map.provinces.text(), png);
+    assert.deepEqual(r.map.regions.map((x) => x.path), ["00_a.txt", "99_seas.txt"]);
+    assert.equal(r.map.regions[0].text, regions);
+    assert.deepEqual(r.missing, ["common/goods"], "map files do not change the names report");
+  });
+
+  test("file list: the same from <input webkitdirectory> paths", async () => {
+    let reads = 0;
+    const f = (path, text) => ({ path, file: { name: path.split("/").pop(), async text() { reads++; return text; }, size: text.length } });
+    const list = [
+      f("Victoria 3/game/localization/english/a_l_english.yml", loc),
+      f("Victoria 3/game/map_data/provinces.png", png),
+      f("Victoria 3/game/map_data/state_regions/00_a.txt", regions),
+      f("Victoria 3/game/map_data/state_regions/99_seas.txt", seas),
+      f("Victoria 3/game/map_data/state_regions/old/zz.txt", "STATE_Z = { provinces = { x000001 } }"),
+      f("Victoria 3/game/map_data/heightmap.png", "big"),
+    ];
+    const r = await readGameFolder(list);
+    assert.deepEqual(r.mapMissing, []);
+    assert.equal(r.map.provinces, list[1].file, "the File itself (a Blob), not read here");
+    assert.deepEqual(r.map.regions.map((x) => x.path), ["00_a.txt", "99_seas.txt"]);
+    assert.equal(reads, 3, "the png is not read as text");
+  });
+
+  test("no map files → names still load; mapMissing says what is missing", async () => {
+    const r = await readGameFolder(dirH("game", [dirH("localization", [dirH("english", [fileH("a_l_english.yml", { text: loc })])])]));
+    assert.equal(r.loc.ESP, "Spain");
+    assert.equal(r.map, null);
+    assert.deepEqual(r.mapMissing, ["map_data/provinces.png", "map_data/state_regions"]);
+  });
+
+  test("only state_regions → map null, png missing", async () => {
+    const r = await readGameFolder([
+      { path: "game/localization/english/a_l_english.yml", file: { async text() { return loc; } } },
+      { path: "game/map_data/state_regions/00_a.txt", file: { async text() { return regions; } } },
+    ]);
+    assert.equal(r.map, null);
+    assert.deepEqual(r.mapMissing, ["map_data/provinces.png"]);
+  });
+});
