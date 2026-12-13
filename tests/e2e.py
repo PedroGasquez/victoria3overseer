@@ -1,0 +1,361 @@
+"""End-to-end check of the built page (dist/index.html) in headless Chromium.
+
+Run: npm run build && npm run e2e   (needs Python Playwright + chromium; skips without the test saves)
+
+A. Open the real debug save via #file, screenshot all six views (/tmp/t6-view-N.png), no page errors.
+B. Open a binary save: the binary message appears, the Spain overview stays.
+C. Folder following with a stub showDirectoryPicker (fake directory handles served from the same saves):
+   follow → newest loads; a newer binary save → message, previous save stays, not re-parsed on the
+   next poll; game folder → names re-render without re-parsing (view, state and brief choices kept);
+   permission lost → "Reconnect folder"; a cancelled/refused game picker → upload-free fallback hint.
+D. No File System Access API: folder buttons hidden, note, upload-free game folder input offered.
+E. Inside a cross-origin sandboxed <iframe> (like a Claude artifact), with and without
+   allow-same-origin: Follow hidden, framed note + working "Download this page", a save still
+   parses (WASM in the blob worker), and <input webkitdirectory> reads a temp game folder.
+"""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGE = (ROOT / "dist" / "index.html").as_uri()
+SAVE = "/mnt/user-data/uploads/debugmode.v3"
+BINARY = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3"
+FAKE = "src:"
+PARENT = "http://parent.test/"  # two different origins, both served by page.route (no server)
+FRAMED = "http://overseer.test/index.html"  # stub files backed by File objects from a hidden <input type=file> (no network)
+
+INIT = r"""
+(() => {
+  // Count saves sent to the parser worker (to prove names re-render without re-parsing).
+  window.__parses = 0;
+  const W = window.Worker;
+  window.Worker = class extends W {
+    postMessage(...a) { window.__parses++; return super.postMessage(...a); }
+  };
+  // Stub File System Access API: the picker returns whatever the test put in __pick[id].
+  window.__pick = {};
+  window.showDirectoryPicker = async (opts) => {
+    const d = window.__pick[opts?.id];
+    if (!d) throw new DOMException("cancelled", "AbortError");
+    return d;
+  };
+  window.__src = {};
+  window.__file = (name, src, lastModified) => {
+    const h = { kind: "file", name, lastModified, reads: 0,
+      async getFile() {
+        h.reads++;
+        const b = typeof src === "string" && src.startsWith("src:") ? __src[src.slice(4)] : new Blob([src]);
+        return new File([b], name, { lastModified: h.lastModified });
+      } };
+    return h;
+  };
+  window.__dir = (name, children = []) => {
+    const d = { kind: "directory", name, children, perm: "granted",
+      async queryPermission() { return d.perm; },
+      async requestPermission() { d.perm = "granted"; return d.perm; },
+      async *values() { for (const c of d.children) yield c; },
+      async getDirectoryHandle(n) {
+        const c = d.children.find((x) => x.kind === "directory" && x.name === n);
+        if (!c) throw new DOMException(n, "NotFoundError");
+        return c;
+      } };
+    return d;
+  };
+})();
+"""
+
+
+def check(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+    print("ok -", msg)
+
+
+def new_page(browser, errors):
+    page = browser.new_page(viewport={"width": 1400, "height": 1000})
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())  # fonts are blocked in this sandbox
+    page.add_init_script(INIT)
+    page.goto(PAGE)
+    return page
+
+
+def provide_sources(page):
+    """Hand the real saves to the stub handles through a hidden file input."""
+    page.evaluate("""() => { const i = document.createElement("input");
+      i.type = "file"; i.multiple = true; i.id = "__srcin"; i.hidden = true; document.body.append(i); }""")
+    page.set_input_files("#__srcin", [SAVE, BINARY])
+    page.evaluate("""() => { const [a, b] = document.querySelector("#__srcin").files;
+      __src["debug.v3"] = a; __src["binary.v3"] = b; }""")
+
+
+def make_game_folder():
+    """A temp 'Victoria 3' folder: game/localization/english (+ replace/) and game/common/goods."""
+    root = Path(tempfile.mkdtemp(prefix="v3game-")) / "Victoria 3"
+    eng = root / "game" / "localization" / "english"
+    (eng / "replace").mkdir(parents=True)
+    goods_dir = root / "game" / "common" / "goods"
+    goods_dir.mkdir(parents=True)
+    (root / "game" / "gfx").mkdir(parents=True)
+    (goods_dir / "00_goods.txt").write_text("\n".join(f"g{i} = {{\n cost = {10 + i}\n}}" for i in range(80)))
+    (eng / "test_l_english.yml").write_text("\ufeffl_english:\n" + "\n".join(f' g{i}:0 "Test Good {i}"' for i in range(80)), encoding="utf-8")
+    (eng / "replace" / "r_l_english.yml").write_text('l_english:\n g0:0 "Test Good Replaced"\n')
+    (root / "game" / "gfx" / "x.dds").write_bytes(b"\0" * 64)
+    return root
+
+
+def framed_run(browser, html, sandbox, gamedir):
+    """The built page in a sandboxed iframe on another origin, as a Claude artifact runs it."""
+    tag = "with allow-same-origin" if "allow-same-origin" in sandbox else "without allow-same-origin"
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000}, accept_downloads=True)
+    page = ctx.new_page()
+    frame_errors = []
+    page.on("pageerror", lambda e: frame_errors.append(str(e)))
+    page.on("console", lambda m: frame_errors.append(m.text)
+            if m.type == "error" and "jsdelivr" not in m.text and "ERR_FAILED" not in m.text else None)
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.route(PARENT, lambda r: r.fulfill(content_type="text/html", body=(
+        f'<!DOCTYPE html><title>parent</title><iframe id="f" sandbox="{sandbox}" src="{FRAMED}" '
+        'style="width:1380px;height:960px;border:0"></iframe>')))
+    page.route(FRAMED, lambda r: r.fulfill(content_type="text/html", body=html))
+    page.goto(PARENT)
+    frame = page.wait_for_selector("#f").content_frame()
+    frame.wait_for_selector("#start .drop")
+    origin = frame.evaluate("self.origin")  # "null" = opaque origin (sandbox without allow-same-origin)
+    blob = frame.evaluate("URL.createObjectURL(new Blob(['x']))")
+    print(f"   [{tag}] frame self.origin={origin!r}, blob URL={blob[:40]!r}")
+    check(origin == ("http://overseer.test" if "allow-same-origin" in sandbox else "null"),
+          f"[{tag}] sandbox applied (origin {origin!r})")
+    check(frame.evaluate("window.top !== window"), f"[{tag}] page runs framed")
+    check(frame.is_hidden('#start [data-act="follow"]') and frame.is_hidden('#start [data-act="game"]'),
+          f"[{tag}] Follow save folder and the picker game button are hidden in a frame")
+    note = frame.text_content(".framed")
+    check(frame.is_visible(".framed") and "open that file in Chrome or Edge" in note,
+          f"[{tag}] framed note shown: {note!r}")
+    check(frame.is_hidden(".nofs") and frame.is_visible('#start [data-act="gameinput"]'),
+          f"[{tag}] upload-free game input offered, no Firefox/Safari note")
+    page.screenshot(path=f"/tmp/t6-framed-start-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
+    with page.expect_download() as dl:
+        frame.click('.framed [data-act="download"]')
+    d = dl.value
+    saved = Path(d.path()).read_text(encoding="utf-8")
+    check(d.suggested_filename == "victoria3-overseer.html" and saved.startswith("<!DOCTYPE html>")
+          and '<div id="app" hidden' in saved and '<nav id="nav"></nav>' in saved and len(saved) > 0.95 * len(html),
+          f"[{tag}] Download this page → {d.suggested_filename} ({len(saved)} chars, untouched start screen)")
+
+    t0 = time.time()
+    frame.set_input_files("#file", SAVE)
+    frame.wait_for_function("""() => !document.querySelector('#app').hidden ||
+        /Could not read|binary/.test(document.querySelector('#busy').textContent)""", timeout=180000)
+    busy = frame.text_content("#busy")
+    title = frame.text_content("#cname") if frame.is_visible("#app") else ""
+    print(f"   [{tag}] parse result after {time.time() - t0:.1f}s: title={title!r} busy={busy!r}")
+    check("Spain" in title, f"[{tag}] save parsed by WASM in the blob worker inside the frame")
+    check(frame.is_visible('#app [data-act="download"]') and frame.is_hidden('#app [data-act="follow"]'),
+          f"[{tag}] header offers Download page, no Follow folder")
+
+    frame.set_input_files("#gamedir", str(gamedir))
+    frame.wait_for_function("document.querySelector('#live').innerText.includes('names from game files')", timeout=30000)
+    frame.click('nav a[data-i="2"]')
+    v2 = frame.inner_html("#v2")
+    check("Test Good" in v2 and "Good #" not in v2, f"[{tag}] <input webkitdirectory> game folder names the goods")
+    check(frame.is_hidden("#err"), f"[{tag}] no game-folder warning (both parts found)")
+    page.screenshot(path=f"/tmp/t6-framed-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
+    check(not frame_errors, f"[{tag}] no errors in the frame {frame_errors}")
+    ctx.close()
+
+
+def main():
+    if not (os.path.exists(SAVE) and os.path.exists(BINARY)):
+        print("skip: test saves not found")
+        return 0
+    errors = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+
+        # ---------- A. open the real save, six views ----------
+        page = new_page(browser, errors)
+        check(page.is_visible('#start [data-act="follow"]'), "Follow save folder shown when showDirectoryPicker exists")
+        check(not page.is_visible(".nofs"), "Firefox/Safari note hidden in Chromium")
+        page.set_input_files("#file", SAVE)
+        page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+        title = page.text_content("#cname")
+        check("Spain" in title, f"overview shows Spain ({title!r})")
+        kick = page.text_content("#app .kick")
+        check(" · v1." in kick and "not in save" not in kick, f"kicker shows the version: {kick!r}")
+        live = page.inner_text("#live")
+        check("LOADED SAVE" in live and "debugmode.v3" in live, f"live box: {live!r}")
+        for i in range(1, 7):
+            page.keyboard.press(str(i))
+            page.wait_for_selector(f"#v{i}.on")
+            page.screenshot(path=f"/tmp/t6-view-{i}.png", full_page=True)
+        check(len(page.inner_html("#v6")) > 100, "brief view rendered")
+        page.keyboard.press("1")
+
+        # ---------- B. binary save: message, Spain stays ----------
+        page.set_input_files("#file", BINARY)
+        page.wait_for_selector("#err:not([hidden])", timeout=60000)
+        err = page.text_content("#err")
+        check("binary save" in err and "-debug_mode" in err and "last good save stays" in err, f"binary message: {err!r}")
+        check(page.text_content("#cname") == title and page.is_visible("#v1.on .card"), "Spain overview remains")
+        page.screenshot(path="/tmp/t6-binary.png")
+        page.close()
+
+        # ---------- C. folder following (stub handles) ----------
+        page = new_page(browser, errors)
+        provide_sources(page)
+        page.evaluate(f"""() => {{
+          window.__saves = __dir("save games", [
+            __file("old.v3", "{FAKE}binary.v3", 1000),
+            __file("debugmode.v3", "{FAKE}debug.v3", 2000),
+            __file("notes.txt", "x", 9999),
+          ]);
+          __pick.v3saves = __saves;
+        }}""")
+        page.click('#start [data-act="follow"]')
+        page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+        page.wait_for_function("document.querySelector('#live').innerText.includes('FOLLOWING THE NEWEST SAVE')")
+        live = page.inner_text("#live")
+        check("debugmode.v3" in live, f"following loads the newest .v3: {live!r}")
+        check(page.evaluate("__parses") == 1, "older save in the folder was not parsed")
+
+        # a newer save that cannot be read (binary): message, previous save stays, no retry loop
+        page.evaluate(f"""() => __saves.children.push(__file("autosave.v3", "{FAKE}binary.v3", 3000))""")
+        page.wait_for_selector("#err:not([hidden])", timeout=20000)
+        check("binary save" in page.text_content("#err"), "followed binary save → binary message")
+        check(page.text_content("#cname") == title and "debugmode.v3" in page.inner_text("#live"),
+              "followed failure keeps the last good save on screen")
+        n = page.evaluate("__parses")
+        check(n == 2, f"binary save parsed once ({n})")
+        time.sleep(6.5)  # one more poll
+        check(page.evaluate("__parses") == n, "the same broken (name, lastModified) is not parsed again")
+
+        # game folder: a wrong folder → clear error, no names claim, no last-good-save sentence
+        before = page.inner_html("#v2")
+        page.evaluate("""() => { __pick.v3game = __dir("Documents", [__dir("game", [__dir("gfx")]), __file("a.txt", "x", 1)]); }""")
+        page.click('#app [data-act="game"]')
+        page.wait_for_function("document.querySelector('#err').textContent.includes(\"doesn't look like the Victoria 3 folder\")")
+        err = page.text_content("#err")
+        check("steamapps/common/Victoria 3" in err and "last good save" not in err, f"wrong game folder: {err!r}")
+        check("names from game files" not in page.inner_text("#live"), "no names claim after a wrong folder")
+
+        # partial folder (goods only) → loads, says localisation is missing, still no names claim
+        goods = "\n".join(f"g{i} = {{\n cost = {10 + i}\n}}" for i in range(80))
+        page.evaluate("""(goods) => { __pick.v3game = __dir("game", [
+            __dir("common", [__dir("goods", [__file("00_goods.txt", goods, 1)])])]); }""", goods)
+        page.click('#app [data-act="game"]')
+        page.wait_for_function("document.querySelector('#err').textContent.includes('localization/english was not found')")
+        check("names from game files" not in page.inner_text("#live"), "goods-only folder: no names claim")
+        check("last good save" not in page.text_content("#err"), "game-file warning has no last-good-save sentence")
+
+        # a cancelled / refused game-folder picker (AbortError) → hint + upload-free fallback offered
+        page.evaluate("() => { delete __pick.v3game; }")
+        check(page.is_hidden('#app [data-act="gameinput"]'), "upload-free game input hidden while the picker works")
+        page.click('#app [data-act="game"]')
+        page.wait_for_function("document.querySelector('#err').textContent.includes('Program Files')")
+        err = page.text_content("#err")
+        check("Choose folder (upload-free)" in err and page.is_visible('#app [data-act="gameinput"]'),
+              f"AbortError from the game picker → hint and fallback: {err!r}")
+        title_attr = page.get_attribute('#app [data-act="gameinput"]', "title")
+        check("Nothing is uploaded" in title_attr, "fallback tooltip says nothing is uploaded")
+
+        # UI choices that must survive a re-render: selected state, brief sections and format
+        page.keyboard.press("3")
+        second = page.eval_on_selector_all("#v3 tr.click", "rs => rs[2].dataset.id")
+        page.click(f'#v3 tr.click[data-id="{second}"]')
+        page.keyboard.press("6")
+        page.uncheck('#v6 [data-s="economy"]')
+        page.check('#v6 input[name="bfmt"][value="json"]')
+        page.keyboard.press("2")
+
+        # full game folder (many files): visible progress with a count, names re-render without re-parsing
+        loc = "l_english:\n" + "\n".join(f' g{i}:0 "Test Good {i}"' for i in range(80))
+        page.evaluate("""([goods, loc]) => {
+          const english = [__file("test_l_english.yml", loc, 1)];
+          for (let i = 0; i < 60; i++) english.push(__file(`x${i}_l_english.yml`, `l_english:\\n x${i}:0 "X"\\n`, 1));
+          __pick.v3game = __dir("Victoria 3", [__dir("game", [
+            __dir("localization", [__dir("english", english)]),
+            __dir("common", [__dir("goods", [__file("00_goods.txt", goods, 1)])]),
+          ])]);
+          window.__notes = [];
+          new MutationObserver(() => __notes.push(document.querySelector("#hnote").textContent))
+            .observe(document.querySelector("#hnote"), { childList: true, characterData: true, subtree: true });
+        }""", [goods, loc])
+        page.click('#app [data-act="game"]')
+        page.wait_for_function("document.querySelector('#live').innerText.includes('names from game files')")
+        notes = page.evaluate("__notes")
+        check(page.is_visible("#hnote") and any("Reading game files… 62/62" == t for t in notes)
+              and any(t.startswith("Reading game files… ") and t != "Reading game files… 62/62" for t in notes),
+              f"visible progress with a count in the header: {notes}")
+        check(page.is_hidden("#err"), "full game folder clears the earlier game-folder warning")
+        after = page.inner_html("#v2")
+        check("Good #" in before and "Test Good" in after, "goods named from the game folder")
+        check(page.evaluate("__parses") == n, "names re-rendered without re-parsing")
+        check(page.is_visible("#v2.on"), "current view kept across the re-render")
+        check(page.get_attribute("#v3 tr.sel", "data-id") == second, "selected state kept across the re-render")
+        check(not page.is_checked('#v6 [data-s="economy"]') and page.is_checked('#v6 [data-s="overview"]')
+              and page.is_checked('#v6 input[name="bfmt"][value="json"]'), "brief sections and format kept")
+        brief = page.input_value("#v6 [data-brief]")
+        check(brief.lstrip().startswith("{") and '"economy"' not in brief and '"overview"' in brief,
+              "brief text follows the kept choices")
+        page.keyboard.press("2")
+        page.screenshot(path="/tmp/t6-follow-names.png")
+        page.keyboard.press("1")
+
+        # permission lost → polling stops, "Reconnect folder"; the click resumes following
+        page.evaluate("() => { __saves.perm = 'prompt'; }")
+        page.wait_for_selector('#app [data-act="reconnect"]:not([hidden])', timeout=15000)
+        check("Lost access" in page.text_content("#err"), "permission loss message")
+        live = page.inner_text("#live")
+        check("LOADED SAVE" in live and "FOLLOWING" not in live, f"live box after loss: {live!r}")
+        page.screenshot(path="/tmp/t6-reconnect.png")
+        page.click('#app [data-act="reconnect"]')
+        page.wait_for_function("document.querySelector('#live').innerText.includes('FOLLOWING THE NEWEST SAVE')")
+        check(page.is_hidden('#app [data-act="reconnect"]'), "reconnect resumes following")
+        check(page.text_content("#cname") == title, "still Spain after reconnect")
+        page.close()
+
+        # ---------- D. no File System Access API (Firefox/Safari) ----------
+        page = browser.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+        page.add_init_script("delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker;")
+        page.goto(PAGE)
+        check(page.is_hidden('#start [data-act="follow"]') and page.is_hidden('#start [data-act="game"]'),
+              "folder buttons hidden without showDirectoryPicker")
+        note = page.text_content(".nofs")
+        check(page.is_visible(".nofs") and "Firefox/Safari: drag a save in instead" in note, f"note: {note!r}")
+        check(page.is_visible('#start [data-act="gameinput"]') and page.is_visible(".gnote"),
+              "upload-free game folder input offered without the picker")
+        check(page.is_hidden(".framed"), "framed note hidden at top level")
+        page.close()
+
+        # ---------- D2. the picker throws SecurityError → treated as "not allowed here" ----------
+        page = new_page(browser, errors)
+        page.evaluate("""() => { window.showDirectoryPicker = async () => {
+          throw new DOMException("Cross origin sub frames aren't allowed to show a file picker.", "SecurityError"); }; }""")
+        page.click('#start [data-act="follow"]')
+        page.wait_for_selector(".framed:not([hidden])")
+        check(page.is_hidden('#start [data-act="follow"]') and page.is_visible('.framed [data-act="download"]')
+              and page.is_visible('#start [data-act="gameinput"]'),
+              "SecurityError from the picker → Follow hidden, framed note + download, upload-free input")
+        page.close()
+
+        # ---------- E. inside a cross-origin sandboxed iframe ----------
+        html = (ROOT / "dist" / "index.html").read_bytes()
+        gamedir = make_game_folder()
+        for sandbox in ["allow-scripts allow-downloads allow-same-origin", "allow-scripts allow-downloads"]:
+            framed_run(browser, html, sandbox, gamedir)
+        browser.close()
+
+    check(not errors, f"no page errors {errors}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

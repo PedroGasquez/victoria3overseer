@@ -1,0 +1,433 @@
+// App shell: open/drop a save, or follow the newest save in a folder → parse in
+// the worker → render the six views. Optional game folder supplies names.
+// Browser glue only; the folder/poll logic lives in follow.js (unit-tested).
+import { Names } from "./gamefiles.js";
+import { createFollower, readGameFolder } from "./follow.js";
+import { folderSupport } from "./env.js";
+import { masthead } from "./views/common.js";
+import { createParseClient, latestWins } from "./parseclient.js";
+import * as overview from "./views/overview.js";
+import * as economy from "./views/economy.js";
+import * as states from "./views/states.js";
+import * as politics from "./views/politics.js";
+import * as diplomacy from "./views/diplomacy.js";
+import * as brief from "./views/brief.js";
+
+/* global __WORKER_SRC__ */
+// The page as loaded, captured before init() changes the DOM; "Download this page" saves it
+// (the page is self-contained, so this copy works when opened directly).
+const PAGE_HTML = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+export const DOWNLOAD_NAME = "victoria3-overseer.html";
+
+export const VIEWS = [
+  ["Overview", overview], ["Economy", economy], ["States", states],
+  ["Politics", politics], ["Diplomacy", diplomacy], ["Copy brief", brief],
+];
+
+export const BINARY_MSG =
+  "This is a binary save, which the Overseer cannot read. Add -debug_mode to Victoria 3's Steam launch options, " +
+  "then save again: debug saves are written as text.";
+
+export const state = {
+  model: null, names: new Names(), label: "", view: 1,
+  source: "file", // "file" (opened/dropped) | "folder" (followed)
+  following: null, // name of the followed save folder, or null
+  gameFolder: null, // name of the game folder the names came from, or null
+  // UI choices that survive re-renders (each followed save re-renders everything):
+  ui: { stateId: null, brief: null }, // brief: {sections, fmt} once the user changes it
+};
+
+export const FOLLOW_MS = 5000;
+export const NO_FS_NOTE = "Firefox/Safari: drag a save in instead";
+export const FRAMED_NOTE = "Folder following needs the page opened directly: download this page and open it in Chrome or Edge.";
+export const GAME_INPUT = "Choose folder (upload-free)";
+export const GAME_HINT = `If Chrome said it can't open this folder (Steam in Program Files), use '${GAME_INPUT}' instead.`;
+
+const $ = (s) => document.querySelector(s);
+
+// ---------- worker ----------
+const client = createParseClient(
+  () => new Worker(URL.createObjectURL(new Blob([__WORKER_SRC__], { type: "text/javascript" }))),
+  { timeoutMs: 60000 },
+);
+const loads = latestWins();
+
+/** Parse bytes (ArrayBuffer, transferred) in the worker → parseSave result (never rejects). */
+export const parseInWorker = (buf) => client.parse(buf);
+
+/**
+ * Parse and show; on failure keep whatever model is on screen. Latest wins:
+ * if another load starts meanwhile, this one's result is dropped (returned only).
+ */
+export async function loadBytes(buf, label, source = "file") {
+  const token = loads.next();
+  setBusy(`Reading ${label}…`);
+  const r = await parseInWorker(buf);
+  if (!loads.isLatest(token)) return r;
+  setBusy("");
+  if (r.ok) {
+    state.label = label;
+    state.source = source;
+    showModel(r.model);
+  } else if (r.reason === "binary") {
+    showError(BINARY_MSG, { lastGood: true });
+  } else {
+    showError(`Could not read ${label}: ${r.message ?? "unknown error"}`, { lastGood: true });
+  }
+  return r;
+}
+
+// ---------- rendering ----------
+export function showModel(model) {
+  state.model = model;
+  renderAll();
+  $("#err").hidden = true;
+  $("#start").hidden = true;
+  $("#app").hidden = false;
+  go(state.view);
+}
+
+/** Re-render the current model (e.g. with new Names) without re-parsing. */
+export function renderAll() {
+  const model = state.model;
+  if (!model) return;
+  const m = masthead(model, state.names);
+  $("#cname").textContent = m.title;
+  $("#dateline").textContent = m.dateline;
+  $("#ver").textContent = m.version ? ` · v${m.version}` : "";
+  $("#flag").style.setProperty("--f1", m.flag[0]);
+  $("#flag").style.setProperty("--f2", m.flag[1]);
+  document.title = `${m.title} · Victoria 3 Overseer`;
+  renderLive();
+  VIEWS.forEach(([, mod], i) => {
+    const el = $("#v" + (i + 1));
+    el.innerHTML = mod.render(model, state.names, state.ui);
+    mod.bind?.(el, model, state.names, state.ui);
+  });
+}
+
+export function renderLive() {
+  const live = $("#live");
+  live.textContent = "";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  const following = state.following && state.source === "folder";
+  live.append(dot, following ? "FOLLOWING THE NEWEST SAVE" : "LOADED SAVE", document.createElement("br"),
+    state.label + (state.gameFolder ? " · names from game files" : ""));
+}
+
+/**
+ * Show a problem: in the banner when a save is on screen, else on the start screen.
+ * lastGood: a save failed to parse → say the previous save stays.
+ */
+export function showError(msg, { lastGood = false, kind = lastGood ? "save" : "other" } = {}) {
+  $("#err").dataset.kind = kind; // "game" notices are cleared by the next game-folder load
+  if (state.model) {
+    $("#err").textContent = msg + (lastGood ? " The last good save stays on screen." : "");
+    $("#err").hidden = false;
+  } else {
+    setBusy(msg);
+  }
+}
+
+/** Progress line: #busy on the start screen and #hnote in the header, so it shows in both states. */
+function setBusy(msg) {
+  $("#busy").textContent = msg;
+  $("#hnote").textContent = msg;
+}
+
+export function go(i) {
+  state.view = i;
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v" + i));
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", Number(a.dataset.i) === i));
+}
+
+// ---------- IndexedDB (directory handles); every call may fail → ignored ----------
+const DB = "vic3-overseer", STORE = "handles";
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idb(mode, fn) {
+  let db;
+  try {
+    db = await idbOpen();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction(STORE, mode);
+      const req = fn(tx.objectStore(STORE));
+      tx.oncomplete = () => res(req.result);
+      tx.onerror = tx.onabort = () => rej(tx.error);
+    });
+  } catch {
+    return undefined;
+  } finally {
+    try { db?.close(); } catch { /* ignore */ }
+  }
+}
+const idbGet = (k) => idb("readonly", (s) => s.get(k));
+const idbPut = (k, v) => idb("readwrite", (s) => s.put(v, k));
+
+// ---------- folders (Chromium File System Access API) ----------
+const handles = { saves: null, game: null }; // in memory; also stored in IndexedDB
+let follower = null, followTimer = null;
+
+const btns = (act) => document.querySelectorAll(`[data-act="${act}"]`);
+const showBtns = (act, on) => btns(act).forEach((b) => { b.hidden = !on; });
+
+/**
+ * Which folder tools to offer. picker: showDirectoryPicker works here (Chromium, top level).
+ * framed: inside a frame (e.g. a Claude artifact), where Chrome refuses the picker.
+ * Without the picker, the game folder is read through <input webkitdirectory> instead.
+ */
+function setFolderMode({ picker, framed }) {
+  showBtns("follow", picker);
+  showBtns("game", picker);
+  showBtns("gameinput", !picker);
+  showBtns("download", framed);
+  document.querySelectorAll(".framed").forEach((n) => { n.hidden = !framed; });
+  document.querySelectorAll(".nofs").forEach((n) => { n.hidden = picker || framed; n.textContent = NO_FS_NOTE + "."; });
+  document.querySelectorAll(".gnote").forEach((n) => { n.hidden = picker; });
+  document.querySelectorAll(".fsonly").forEach((n) => { n.hidden = !picker; });
+}
+
+/**
+ * → {dir} | {aborted} (cancel, or Chrome refused a blocked folder such as Program Files;
+ * the two cannot be told apart) | {blocked} (SecurityError: pickers not allowed here) | {}.
+ */
+async function pick(id, startIn) {
+  try {
+    return { dir: await window.showDirectoryPicker({ id, mode: "read", startIn }) };
+  } catch (e) {
+    if (e?.name === "AbortError") return { aborted: true };
+    if (e?.name === "SecurityError") {
+      setFolderMode({ picker: false, framed: true });
+      showBtns("reconnect", false);
+      return { blocked: true };
+    }
+    showError(`Could not open that folder: ${e?.message ?? e}`);
+    return {};
+  }
+}
+
+/** After the game-folder picker gave up: offer the input fallback and say why. */
+function showGameHint() {
+  showBtns("gameinput", true);
+  document.querySelectorAll(".gnote").forEach((n) => { n.hidden = false; });
+  document.querySelectorAll(".ghint").forEach((n) => { n.textContent = GAME_HINT; n.hidden = false; });
+  if (state.model) showError(GAME_HINT, { kind: "game" });
+}
+
+export function stopFollowing() {
+  clearTimeout(followTimer);
+  followTimer = null;
+  follower = null;
+  state.following = null;
+  if (state.model) renderLive();
+}
+
+export function startFollowing(dir) {
+  stopFollowing();
+  handles.saves = dir;
+  state.following = dir.name;
+  follower = createFollower(dir, { load: (buf, name) => loadBytes(buf, name, "folder") });
+  if (!state.model) setBusy(`Following ${dir.name}…`);
+  if (state.model) renderLive();
+  tick(follower);
+}
+
+async function tick(f) {
+  let r;
+  try {
+    r = await f.poll();
+  } catch (e) {
+    r = { status: "error", message: e?.message ?? e };
+  }
+  if (f !== follower) return; // stopped or replaced meanwhile
+  if (r.status === "lost") {
+    stopFollowing();
+    showBtns("reconnect", true);
+    showError("Lost access to the save folder. Click Reconnect folder to keep following it.");
+    return;
+  }
+  if (r.status === "empty" && !state.model) setBusy(`No .v3 saves in ${state.following} yet; waiting for the game to save…`);
+  followTimer = setTimeout(() => tick(f), FOLLOW_MS);
+}
+
+/** Read names from a directory handle or an <input webkitdirectory> list [{path, file}]. */
+export async function useGameFolder(dir, name = dir.name) {
+  if ($("#err").dataset.kind === "game") $("#err").hidden = true;
+  setBusy("Reading game files…");
+  let shown = 0;
+  const onProgress = (done, total) => {
+    if (done === total || done - shown >= 20) { shown = done; setBusy(`Reading game files… ${done}/${total}`); }
+  };
+  let g;
+  try {
+    g = await readGameFolder(dir, { onProgress });
+  } catch (e) {
+    setBusy("");
+    showError(`Could not read game files: ${e?.message ?? e}`, { kind: "game" });
+    return false;
+  }
+  if (!Array.isArray(dir)) handles.game = dir; // a file list is a one-shot read: nothing to reconnect
+  document.querySelectorAll(".ghint").forEach((n) => { n.hidden = true; });
+  state.names = new Names(g.loc, g.goods);
+  state.gameFolder = g.hasNames ? name : null; // the live box claims names only when localisation loaded
+  setBusy("");
+  renderAll(); // no re-parse
+  if (state.model) go(state.view);
+  const what = `${g.locFiles} localisation files, ${g.goods.length} goods`;
+  if (g.missing.includes("localization/english")) {
+    showError(`Read goods from "${name}" (${what}), but game/localization/english was not found, so names are not from the game files.`, { kind: "game" });
+  } else if (g.missing.includes("common/goods")) {
+    showError(`Names loaded from "${name}" (${what}), but game/common/goods was not found, so goods show as Good #N.`, { kind: "game" });
+  } else if (!state.model) {
+    setBusy(`Names loaded from ${name} (${what}).`);
+  }
+  return true;
+}
+
+async function onFollowClick() {
+  const { dir } = await pick("v3saves", "documents");
+  if (!dir) return;
+  await idbPut("saves", dir);
+  showBtns("reconnect", false);
+  startFollowing(dir);
+}
+
+async function onGameClick() {
+  const { dir, aborted } = await pick("v3game");
+  if (aborted) showGameHint(); // a cancel looks the same as Chrome refusing Program Files
+  if (!dir) return;
+  if (await useGameFolder(dir)) await idbPut("game", dir);
+}
+
+async function granted(h, ask) {
+  try {
+    const opt = { mode: "read" };
+    if ((await h.queryPermission?.(opt)) === "granted") return true;
+    return ask ? (await h.requestPermission(opt)) === "granted" : false;
+  } catch {
+    return false;
+  }
+}
+
+/** Reconnect stored folders. requestPermission needs this click, so both are asked at once. */
+async function onReconnectClick() {
+  const [s, g] = await Promise.all([
+    handles.saves ? granted(handles.saves, true) : false,
+    handles.game && !state.gameFolder ? granted(handles.game, true) : false,
+  ]);
+  if (g) await useGameFolder(handles.game);
+  if (s) {
+    $("#err").hidden = true; // drop the "Lost access" notice
+    startFollowing(handles.saves);
+  }
+  const left = (handles.saves && !s && !state.following) || (handles.game && !g && !state.gameFolder);
+  showBtns("reconnect", !!left);
+}
+
+/** On a new visit: resume what is still granted, otherwise offer "Reconnect folder". */
+async function restore() {
+  const [s, g] = await Promise.all([idbGet("saves"), idbGet("game")]);
+  handles.saves = s ?? null;
+  handles.game = g ?? null;
+  let need = false;
+  if (handles.game) {
+    if (await granted(handles.game, false)) await useGameFolder(handles.game);
+    else need = true;
+  }
+  if (handles.saves) {
+    if (await granted(handles.saves, false)) startFollowing(handles.saves);
+    else need = true;
+  }
+  showBtns("reconnect", need);
+}
+
+// ---------- input ----------
+export async function loadFile(file) {
+  if (!file) return;
+  return loadBytes(await file.arrayBuffer(), file.name);
+}
+
+/** <input webkitdirectory>: read the chosen folder's files locally (nothing is uploaded). */
+async function onGameInput(e) {
+  const files = [...(e.target.files ?? [])];
+  e.target.value = "";
+  if (!files.length) return;
+  const list = files.map((f) => ({ path: f.webkitRelativePath || f.name, file: f }));
+  await useGameFolder(list, list[0].path.split(/[\\/]/)[0] || "game folder");
+}
+
+let pageUrl = null;
+// Inside a Claude artifact, plain <a download> is refused; the platform's
+// `downloads` capability saves the file instead (null elsewhere).
+let platformDownloads;
+try {
+  platformDownloads = window.claude?.use?.("downloads")?.catch?.(() => null) ?? null;
+} catch {
+  platformDownloads = null;
+}
+
+async function onDownloadClick(e) {
+  e.preventDefault?.();
+  const dl = await Promise.resolve(platformDownloads).catch(() => null);
+  if (dl) {
+    try {
+      await dl.save({ filename: DOWNLOAD_NAME, data: PAGE_HTML });
+    } catch {
+      showError("The download was declined or blocked. Use the copy of victoria3-overseer.html you were given.");
+    }
+    return;
+  }
+  pageUrl ??= URL.createObjectURL(new Blob([PAGE_HTML], { type: "text/html" }));
+  const tmp = document.createElement("a");
+  tmp.href = pageUrl;
+  tmp.download = DOWNLOAD_NAME;
+  document.body.append(tmp);
+  tmp.click();
+  tmp.remove();
+}
+
+function init() {
+  $("#nav").innerHTML = VIEWS.map(([v], i) => `<a data-i="${i + 1}"><span class="k">${i + 1}</span>${v}</a>`).join("");
+  $("#nav").addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-i]");
+    if (a) go(Number(a.dataset.i));
+  });
+  $("#tobrief").addEventListener("click", () => go(6));
+  addEventListener("keydown", (e) => {
+    if (!state.model || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|file|button)$/.test(t.type))) return;
+    const n = Number(e.key);
+    if (n >= 1 && n <= 6) go(n);
+  });
+  const fs = folderSupport(window);
+  setFolderMode(fs);
+  showBtns("reconnect", false);
+  btns("follow").forEach((b) => b.addEventListener("click", onFollowClick));
+  btns("game").forEach((b) => b.addEventListener("click", onGameClick));
+  btns("reconnect").forEach((b) => b.addEventListener("click", onReconnectClick));
+  btns("download").forEach((b) => b.addEventListener("click", onDownloadClick));
+  $("#gamedir").addEventListener("change", onGameInput);
+  if (fs.picker) restore();
+  $("#file").addEventListener("change", (e) => {
+    loadFile(e.target.files[0]);
+    e.target.value = "";
+  });
+  const drop = $("#drop");
+  addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  addEventListener("dragleave", (e) => { if (!e.relatedTarget) drop.classList.remove("over"); });
+  addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    loadFile(e.dataTransfer?.files?.[0]);
+  });
+}
+
+init();

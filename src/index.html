@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Victoria 3 Overseer</title>
+<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a debug-mode save file and it shows your country on six newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, and a status brief to copy into an AI chat. Everything is read locally in the browser; nothing is uploaded.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-900.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/libre-caslon-text@5/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/libre-caslon-text@5/latin-400-italic.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/latin-600.css">
+<style>
+:root{
+  --paper:#f3ead6; --paper2:#ece0c4; --ink:#211a12; --muted:#6d6150; --rule:#2a2118;
+  --c1:#b8121b; --c2:#d9a520; --f1:var(--ink); --f2:var(--paper); --good:#2f5d3a; --bad:#b8121b;
+  --serif:"Libre Caslon Text",Georgia,serif; --display:"Playfair Display",Georgia,serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:15px}
+body{background-image:radial-gradient(rgba(120,90,40,.06) 1px,transparent 1px);background-size:4px 4px}
+header.mast{padding:18px 28px 0;border-bottom:3px double var(--rule)}
+.mrow{display:flex;align-items:flex-end;gap:22px}
+.flag{width:78px;height:52px;border:2px solid var(--rule);background:linear-gradient(var(--f1) 0 25%,var(--f2) 25% 75%,var(--f1) 75%);flex:none;position:relative}
+.flag:after{content:"";position:absolute;left:18%;top:28%;width:18%;height:44%;background:var(--f1);opacity:.55;border-radius:2px}
+.title{flex:1}
+.kick{font-family:var(--mono);font-size:11px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase}
+h1{font-family:var(--display);font-weight:900;font-size:46px;line-height:1;margin:4px 0 6px;letter-spacing:-.01em}
+.dateline{font-style:italic;color:var(--muted)}
+.live{font-family:var(--mono);font-size:11px;border:1.5px solid var(--rule);padding:8px 12px;text-align:right;line-height:1.6;background:var(--paper2)}
+.live .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c1);margin-right:6px;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.25}}
+.btn{font-family:var(--mono);font-weight:600;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:var(--c1);color:#fff;border:0;padding:12px 16px;cursor:pointer;box-shadow:3px 3px 0 var(--rule)}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rule)}
+nav{display:flex;gap:0;margin-top:16px;border-top:1px solid var(--rule)}
+nav a{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;padding:10px 16px;cursor:pointer;color:var(--ink);text-decoration:none;border-right:1px solid rgba(0,0,0,.15)}
+nav a .k{display:inline-block;border:1px solid var(--rule);padding:0 5px;margin-right:8px;font-size:10px}
+nav a.on{background:var(--ink);color:var(--paper)}
+nav a.on .k{border-color:var(--paper)}
+main{padding:22px 28px 60px}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;gap:22px}
+.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr}.g21{grid-template-columns:2fr 1fr}.g12{grid-template-columns:1fr 2fr}
+.card{border:1.5px solid var(--rule);background:rgba(255,252,243,.55);padding:14px 16px 16px;position:relative}
+.card h3{margin:-14px -16px 12px;padding:6px 16px;font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;border-bottom:1.5px solid var(--rule);display:flex;justify-content:space-between;background:var(--paper2)}
+.card h3 span{color:var(--muted)}
+.stat .v{font-family:var(--display);font-weight:900;font-size:34px;line-height:1}
+.stat .l{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+.stat .s{font-size:13px;margin-top:6px;font-style:italic}
+.up{color:var(--good)}.dn{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:400;border-bottom:1px solid var(--rule);padding:4px 6px}
+td{padding:5px 6px;border-bottom:1px dotted rgba(0,0,0,.2)}
+td.n,th.n{text-align:right}td.n{font-family:var(--mono);font-size:13px}
+tr.click{cursor:pointer}tr.click:hover{background:rgba(185,18,27,.07)}
+tr.sel{background:rgba(217,165,32,.22)}
+.bar{height:8px;background:rgba(0,0,0,.08);position:relative;min-width:60px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
+.bar.r i{background:var(--c1)}.bar.y i{background:var(--c2)}
+.alert{display:flex;gap:12px;padding:9px 0;border-bottom:1px dotted rgba(0,0,0,.25);align-items:flex-start}
+.alert:last-child{border:0}
+.sev{font-family:var(--mono);font-size:10px;letter-spacing:.12em;padding:2px 6px;border:1.5px solid currentColor;flex:none;margin-top:2px}
+.sev.hi{color:var(--c1)}.sev.md{color:#9a6b00}.sev.lo{color:var(--muted)}
+.alert .t{font-weight:700}.alert .d{font-size:13px;font-style:italic;color:var(--muted)}
+.note{font-size:12.5px;font-style:italic;color:var(--muted);margin-top:10px}
+.pill{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.08em;border:1px solid var(--rule);padding:1px 6px;margin:2px 3px 2px 0;text-transform:uppercase}
+.pill.gov{background:var(--ink);color:var(--paper)}
+.pill.r{border-color:var(--c1);color:var(--c1)}
+.lawgrp{margin-bottom:8px}
+.lawgrp b{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);display:block}
+textarea{width:100%;height:520px;font-family:var(--mono);font-size:12.5px;background:#fffdf6;border:1.5px solid var(--rule);padding:12px;color:var(--ink)}
+.checks label{display:block;padding:4px 0;font-size:14px;cursor:pointer}
+svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
+.big h2{font-family:var(--display);font-weight:900;font-size:30px;margin:0 0 14px}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--ink);color:var(--paper);font-family:var(--mono);font-size:12px;padding:10px 14px;display:none}
+.checks .fmt label{display:inline-block;margin-right:14px}
+/* start screen, errors */
+#start{max-width:640px;margin:60px auto;padding:0 28px}
+#start h1{font-size:52px}
+.drop{display:block;border:2px dashed var(--rule);background:rgba(255,252,243,.55);padding:36px 24px;text-align:center;margin-top:22px}
+.drop.over{background:rgba(217,165,32,.22)}
+.drop p{font-style:italic;color:var(--muted);margin:14px 0 0}
+.drop input[type=file]{display:none}
+.drop label.btn{display:inline-block}
+.drop code{white-space:nowrap}
+html{min-height:100%}body{min-height:100vh}
+.busy{font-family:var(--mono);font-size:12px;letter-spacing:.04em;margin-top:16px;min-height:1.4em}
+.err{border:1.5px solid var(--c1);color:var(--c1);background:rgba(185,18,27,.06);padding:10px 14px;margin:14px 28px 0;font-size:14px}
+.tools{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+.btn.alt{background:var(--paper2);color:var(--ink);border:1.5px solid var(--rule)}
+.side{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.lnks{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.lnk{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;cursor:pointer}
+.lnk.warn{color:var(--c1);font-weight:600}
+.hnote{font-family:var(--mono);font-size:10.5px;text-align:right;color:var(--muted);min-height:1.3em}
+.note a{color:var(--c1);font-style:normal;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<section id="start">
+  <div class="kick">The Overseer's Gazette · Victoria 3</div>
+  <h1>Victoria 3 Overseer</h1>
+  <div class="dateline">Your country at a glance, read from a debug save. Nothing leaves this page.</div>
+  <div class="drop" id="drop">
+    <label class="btn" for="file">Open a save (.v3)</label>
+    <input type="file" id="file" accept=".v3">
+    <p>…or drop a <code>.v3</code> file anywhere on this page. Saves must be text (debug) saves: add <code>-debug_mode</code> to the game's Steam launch options.</p>
+    <div class="busy" id="busy"></div>
+  </div>
+  <div class="tools">
+    <button class="btn alt" data-act="follow" hidden>Follow save folder</button>
+    <button class="btn alt" data-act="game" hidden>Add game folder</button>
+    <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
+    <button class="btn" data-act="reconnect" hidden>Reconnect folder</button>
+  </div>
+  <input type="file" id="gamedir" webkitdirectory multiple hidden>
+  <p class="note nofs" hidden></p>
+  <p class="note framed" hidden>Folder following needs the page opened directly: save it as victoria3-overseer.html and open that file in Chrome or Edge. <a href="#" data-act="download" hidden>Download this page</a> (if the download is blocked here, use the copy of the file you were given).</p>
+  <p class="note ghint" hidden></p>
+  <p class="note gnote" hidden>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
+  <p class="note fsonly" hidden>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
+</section>
+<div id="app" hidden>
+<header class="mast">
+  <div class="mrow">
+    <div class="flag" id="flag"></div>
+    <div class="title">
+      <div class="kick">The Overseer's Gazette · Victoria 3<span id="ver"></span></div>
+      <h1 id="cname"></h1>
+      <div class="dateline" id="dateline"></div>
+    </div>
+    <div class="side">
+      <div class="live" id="live"></div>
+      <div class="lnks">
+        <label class="lnk" for="file">Open save</label>
+        <button class="lnk" data-act="follow" hidden>Follow folder</button>
+        <button class="lnk" data-act="game" hidden>Game folder</button>
+        <label class="lnk" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
+        <a class="lnk" href="#" data-act="download" hidden title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
+        <button class="lnk warn" data-act="reconnect" hidden>Reconnect folder</button>
+      </div>
+      <div class="hnote" id="hnote" aria-live="polite"></div>
+    </div>
+    <button class="btn" id="tobrief">⧉ Copy brief</button>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<div class="err" id="err" hidden></div>
+<main>
+  <section class="view" id="v1"></section>
+  <section class="view" id="v2"></section>
+  <section class="view" id="v3"></section>
+  <section class="view" id="v4"></section>
+  <section class="view" id="v5"></section>
+  <section class="view" id="v6"></section>
+</main>
+</div>
+<div class="toast" id="toast">Copied to clipboard</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
