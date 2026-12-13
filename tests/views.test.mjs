@@ -171,3 +171,15 @@ describe("states: building levels", () => {
     assert.equal(levelsCell(states.render({ ...base, states: [st], buildings: [] }, new Names())), "0");
   });
 });
+
+describe("states: population absent from the save", () => {
+  const base = { meta: {}, playerId: 1, tags: {}, country: {}, igs: [], laws: [], movements: [], relations: [], pacts: [], greatPowers: [], wars: [], buildings: [] };
+  const none = { id: 9, region: "STATE_X", lower: null, middle: null, upper: null, radicals: null, loyalists: null, unemployed: null };
+  test("null counts → 'not in save' for pops, never 0 or NaN", () => {
+    const html = states.render({ ...base, states: [none, { ...none, id: 10, lower: 5, middle: 0, upper: 0 }] }, new Names());
+    const row9 = html.match(/<tr class="click[^"]*" data-id="9">[\s\S]*?<\/tr>/)[0];
+    assert.equal(row9.match(/<\/div><\/td><td class="n">([^<]*)<\/td>/)[1], "not in save", "pops cell");
+    assert.doesNotMatch(html, /NaN|undefined/);
+    assert.ok(html.indexOf('data-id="10"') < html.indexOf('data-id="9"'), "known population sorts first");
+  });
+});

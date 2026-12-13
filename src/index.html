@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Victoria 3 Overseer</title>
-<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on six newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, and a status brief to copy into an AI chat. Everything is read locally in the browser; nothing is uploaded.">
+<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). Everything is read locally in the browser; nothing is uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-900.css">
@@ -98,6 +98,23 @@ html{min-height:100%}body{min-height:100vh}
 .cpick{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-top:8px}
 .cpick select{font-family:var(--mono);font-size:12px;background:var(--paper2);color:var(--ink);border:1.5px solid var(--rule);padding:3px 6px;margin-left:6px;text-transform:none;letter-spacing:0}
 .hwarn{color:var(--c1);max-width:360px;margin-left:auto}
+/* map view */
+.mbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-bottom:10px}
+.msel{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.msel select{font-family:var(--mono);font-size:12px;background:var(--paper2);color:var(--ink);border:1.5px solid var(--rule);padding:5px 8px;margin-left:6px;letter-spacing:0;text-transform:none;box-shadow:2px 2px 0 var(--rule)}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:1;min-width:260px;font-family:var(--mono);font-size:11px}
+.legend .ramp{display:inline-block;width:140px;height:12px;border:1px solid var(--rule)}
+.legend .lk{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend .sw{display:inline-block;width:14px;height:12px;border:1px solid var(--rule)}
+.legend .sw.hatch{background:repeating-linear-gradient(45deg,rgba(33,26,18,.55) 0 2px,#e9e0c8 2px 5px)}
+.legend .sw.dots{background:#e9e0c8 radial-gradient(#786c5a 1px,transparent 1.2px) 0 0/4px 4px}
+.mtools{display:flex;gap:8px}
+.mtools .btn{padding:8px 11px;font-size:11px;box-shadow:2px 2px 0 var(--rule)}
+.mwrap{position:relative;width:100%;height:60vh;min-height:380px;border:1.5px solid var(--rule);background:#becfd2;overflow:hidden}
+.mwrap canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+.mwrap #mover{position:absolute;inset:0;pointer-events:none}
+.mtip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);font-family:var(--mono);font-size:11.5px;padding:6px 9px;max-width:420px;box-shadow:3px 3px 0 rgba(0,0,0,.25);z-index:2}
+.mapcard .tools{margin-top:12px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -160,6 +177,7 @@ html{min-height:100%}body{min-height:100vh}
   <section class="view" id="v4"></section>
   <section class="view" id="v5"></section>
   <section class="view" id="v6"></section>
+  <section class="view" id="v7"></section>
 </main>
 </div>
 <div class="toast" id="toast">Copied to clipboard</div>

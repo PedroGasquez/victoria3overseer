@@ -1,5 +1,6 @@
 // App shell: open/drop a save, or follow the newest save in a folder → parse in
-// the worker → render the six views. Optional game folder supplies names.
+// the worker → render the seven views. Optional game folder supplies names and,
+// from its map_data, the Map view (decoded once in a second worker).
 // Browser glue only; the folder/poll logic lives in follow.js (unit-tested).
 import { Names } from "./gamefiles.js";
 import { createFollower, readGameFolder } from "./follow.js";
@@ -13,8 +14,9 @@ import * as states from "./views/states.js";
 import * as politics from "./views/politics.js";
 import * as diplomacy from "./views/diplomacy.js";
 import * as brief from "./views/brief.js";
+import * as mapView from "./views/map.js";
 
-/* global __WORKER_SRC__, __TABLE_VERSION__ */
+/* global __WORKER_SRC__, __MAP_WORKER_SRC__, __TABLE_VERSION__ */
 // Game version of the binary-save code table built in (null in a --no-table build).
 const TABLE_VERSION = typeof __TABLE_VERSION__ === "string" ? __TABLE_VERSION__ : null;
 // The page as loaded, captured before init() changes the DOM; "Download this page" saves it
@@ -24,8 +26,9 @@ export const DOWNLOAD_NAME = "victoria3-overseer.html";
 
 export const VIEWS = [
   ["Overview", overview], ["Economy", economy], ["States", states],
-  ["Politics", politics], ["Diplomacy", diplomacy], ["Copy brief", brief],
+  ["Politics", politics], ["Diplomacy", diplomacy], ["Copy brief", brief], ["Map", mapView],
 ];
+export const MAP_VIEW = VIEWS.findIndex(([, m]) => m === mapView) + 1;
 
 export const BINARY_MSG =
   "This is a binary save, which the Overseer cannot read. Add -debug_mode to Victoria 3's Steam launch options, " +
@@ -39,7 +42,10 @@ export const state = {
   following: null, // name of the followed save folder, or null
   gameFolder: null, // name of the game folder the names came from, or null
   // UI choices that survive re-renders (each followed save re-renders everything):
-  ui: { stateId: null, brief: null }, // brief: {sections, fmt} once the user changes it
+  // map: the Map view's data, kept across re-renders so the raster is decoded once per game folder:
+  //   {status: "none"|"missing"|"loading"|"error"|"ready", missing?, message?, raster?, names?, boxes?, anchors?, ms?}
+  // mapMetric / mapView: the chosen metric and the map's position.
+  ui: { stateId: null, brief: null, map: { status: "none" }, mapMetric: null, mapView: null }, // brief: {sections, fmt} once the user changes it
 };
 
 export const FOLLOW_MS = 5000;
@@ -117,11 +123,62 @@ export function renderAll() {
   $("#hwarn").textContent = warn;
   $("#hwarn").hidden = !warn;
   renderLive();
-  VIEWS.forEach(([, mod], i) => {
-    const el = $("#v" + (i + 1));
-    el.innerHTML = mod.render(model, state.names, state.ui);
-    mod.bind?.(el, model, state.names, state.ui);
-  });
+  VIEWS.forEach((_, i) => renderView(i + 1));
+}
+
+const disposers = {}; // view index → cleanup returned by its bind (the Map view's)
+
+/** Render one view (1-based) of the current model. */
+function renderView(i) {
+  if (!state.model) return;
+  const [, mod] = VIEWS[i - 1];
+  const el = $("#v" + i);
+  disposers[i]?.(); // stop the old view's animations, timers and observers
+  el.innerHTML = mod.render(state.model, state.names, state.ui);
+  const d = mod.bind?.(el, state.model, state.names, state.ui);
+  disposers[i] = typeof d === "function" ? d : null;
+  if (i === MAP_VIEW) wireActs(el);
+}
+
+// ---------- map raster (second worker: provinces.png is decoded off the main thread) ----------
+const mapLoads = latestWins();
+// 1 = full-resolution raster (8192×3616 Int16, ~60 MB); each frame samples it at screen resolution.
+const MAP_SCALE = 1;
+let mapWorker = null;
+
+/** Decode map files ({provinces: Blob, regions: [{path, text}]}) into the region raster, then show the map. */
+function drawMap(files) {
+  const token = mapLoads.next();
+  mapWorker?.terminate();
+  state.ui.map = { status: "loading" };
+  renderView(MAP_VIEW);
+  const w = new Worker(URL.createObjectURL(new Blob([__MAP_WORKER_SRC__], { type: "text/javascript" })));
+  mapWorker = w;
+  const done = (map) => {
+    w.terminate();
+    if (mapWorker === w) mapWorker = null;
+    if (!mapLoads.isLatest(token)) return;
+    state.ui.map = map;
+    renderView(MAP_VIEW);
+  };
+  w.onmessage = (e) => {
+    const r = e.data;
+    if (!r?.ok) return done({ status: "error", message: r?.message ?? "unknown error" });
+    $("#v" + MAP_VIEW).dataset.mapMs = String(Math.round(r.ms.total));
+    done({ status: "ready", raster: { ids: r.ids, w: r.w, h: r.h }, names: r.names, boxes: r.boxes, anchors: r.anchors, ms: r.ms });
+  };
+  w.onerror = (e) => {
+    e?.preventDefault?.();
+    done({ status: "error", message: `${e?.message || "the map worker stopped"} (out of memory?)` });
+  };
+  w.postMessage({ png: files.provinces, regions: files.regions, scale: MAP_SCALE });
+}
+
+/** A click on a state in the map → the States view with that state selected. */
+function pickState(id) {
+  state.ui.stateId = id;
+  renderView(3);
+  go(3);
 }
 
 /** "Country:" select for multiplayer saves (hidden with one player country). */
@@ -221,7 +278,18 @@ const handles = { saves: null, game: null }; // in memory; also stored in Indexe
 let follower = null, followTimer = null;
 
 const btns = (act) => document.querySelectorAll(`[data-act="${act}"]`);
-const showBtns = (act, on) => btns(act).forEach((b) => { b.hidden = !on; });
+const shownActs = {}; // which folder buttons are offered, for buttons rendered later (Map view card)
+const showBtns = (act, on) => { shownActs[act] = on; btns(act).forEach((b) => { b.hidden = !on; }); };
+
+/** Folder buttons inside a rendered view: same visibility and actions as the static ones. */
+function wireActs(root) {
+  const actions = { follow: onFollowClick, game: onGameClick, reconnect: onReconnectClick, download: onDownloadClick };
+  root.querySelectorAll("[data-act]").forEach((b) => {
+    const act = b.dataset.act;
+    b.hidden = !shownActs[act];
+    if (actions[act]) b.addEventListener("click", actions[act]);
+  });
+}
 
 /**
  * Which folder tools to offer. picker: showDirectoryPicker works here (Chromium, top level).
@@ -323,6 +391,8 @@ export async function useGameFolder(dir, name = dir.name) {
   state.names = new Names(g.loc, g.goods);
   state.gameFolder = g.hasNames ? name : null; // the live box claims names only when localisation loaded
   setBusy("");
+  if (g.map) drawMap(g.map);
+  else { mapLoads.next(); state.ui.map = { status: "missing", missing: g.mapMissing }; }
   renderAll(); // no re-parse
   if (state.model) go(state.view);
   const what = `${g.locFiles} localisation files, ${g.goods.length} goods`;
@@ -445,12 +515,13 @@ function init() {
     if (a) go(Number(a.dataset.i));
   });
   $("#tobrief").addEventListener("click", () => go(6));
+  $("#v" + MAP_VIEW).addEventListener("pickstate", (e) => pickState(e.detail.id));
   addEventListener("keydown", (e) => {
     if (!state.model || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|file|button)$/.test(t.type))) return;
     const n = Number(e.key);
-    if (n >= 1 && n <= 6) go(n);
+    if (n >= 1 && n <= VIEWS.length) go(n);
   });
   const fs = folderSupport(window);
   setFolderMode(fs);

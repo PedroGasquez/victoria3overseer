@@ -141,16 +141,27 @@ async function collect(dir, re, deep, prefix = "") {
   return out;
 }
 
-const LOC_RE = /_l_english\.yml$/i, GOODS_RE = /\.txt$/i;
+const LOC_RE = /_l_english\.yml$/i, GOODS_RE = /\.txt$/i, PNG_NAME = "provinces.png";
 
-/** Directory handle → the localisation and goods files it holds (unsorted). */
+/** The file handle named `name` directly in `dir`, or null. */
+async function fileIn(dir, name) {
+  for await (const h of dir.values()) if (h.kind === "file" && h.name.toLowerCase() === name) return h;
+  return null;
+}
+
+/** Directory handle → the localisation, goods and map files it holds (unsorted). */
 async function fromHandle(dir) {
   const game = (await child(dir, "game")) ?? dir;
   const english = await childPath(game, ["localization", "english"]);
   const goodsDir = await childPath(game, ["common", "goods"]);
+  const mapDir = await child(game, "map_data");
+  const regionsDir = mapDir && (await child(mapDir, "state_regions"));
+  const png = mapDir && (await fileIn(mapDir, PNG_NAME));
   return {
     loc: english ? await collect(english, LOC_RE, true) : [],
     goods: goodsDir ? await collect(goodsDir, GOODS_RE, false) : [],
+    regions: regionsDir ? await collect(regionsDir, GOODS_RE, false) : [],
+    provinces: png ? () => png.getFile() : null,
   };
 }
 
@@ -161,7 +172,8 @@ async function fromHandle(dir) {
 function fromList(list) {
   const rel = list.map((x) => ({ p: String(x.path).replace(/\\/g, "/").split("/").slice(1).join("/"), file: x.file }));
   const inGame = rel.some((x) => x.p.startsWith("game/"));
-  const loc = [], goods = [];
+  const loc = [], goods = [], regions = [];
+  let provinces = null;
   for (const { p, file } of rel) {
     if (inGame && !p.startsWith("game/")) continue;
     const q = inGame ? p.slice(5) : p;
@@ -169,8 +181,10 @@ function fromList(list) {
     const read = () => file.text();
     if (q.startsWith("localization/english/") && LOC_RE.test(name)) loc.push({ path: q.slice(21), read });
     else if (q.startsWith("common/goods/") && !q.slice(13).includes("/") && GOODS_RE.test(name)) goods.push({ path: q.slice(13), read });
+    else if (q.startsWith("map_data/state_regions/") && !q.slice(23).includes("/") && GOODS_RE.test(name)) regions.push({ path: q.slice(23), read });
+    else if (q.toLowerCase() === "map_data/" + PNG_NAME) provinces = async () => file;
   }
-  return { loc, goods };
+  return { loc, goods, regions, provinces };
 }
 
 // The game applies localization/english/replace/ last, so it overrides every other file.
@@ -204,8 +218,13 @@ export const NOT_GAME_FOLDER =
  * references resolve; goods come from game/common/goods/*.txt in filename order
  * (that order is the goods index). Files are read at most `concurrency` at a time.
  * @param opts {concurrency=24, onProgress(done, total)}
- * @returns {Promise<{loc, goods, locFiles, goodsFiles, hasNames, missing: string[]}>}
- *   hasNames: English localisation actually loaded; missing: parts not found.
+ * Map files (optional, for the Map view): game/map_data/provinces.png is handed
+ * over as a File/Blob (not read here) and game/map_data/state_regions/*.txt are
+ * read as text in filename order.
+ * @returns {Promise<{loc, goods, locFiles, goodsFiles, hasNames, missing: string[],
+ *   map: {provinces: Blob, regions: [{path, text}]}|null, mapMissing: string[]}>}
+ *   hasNames: English localisation actually loaded; missing: name parts not found;
+ *   map: null unless both map parts were found; mapMissing: map parts not found.
  * @throws when neither part is present.
  */
 export async function readGameFolder(source, opts = {}) {
@@ -214,9 +233,10 @@ export async function readGameFolder(source, opts = {}) {
   const found = Array.isArray(source) ? fromList(source) : await fromHandle(source);
   const locFiles = found.loc.sort(byPath);
   const goodsFiles = found.goods.sort(byPath);
+  const regionFiles = found.regions.sort(byPath);
   if (!locFiles.length && !goodsFiles.length) throw new Error(NOT_GAME_FOLDER);
 
-  const all = [...locFiles, ...goodsFiles];
+  const all = [...locFiles, ...goodsFiles, ...(found.provinces ? regionFiles : [])];
   let done = 0;
   onProgress(0, all.length);
   const texts = await mapPool(all, concurrency, async (x) => {
@@ -225,12 +245,19 @@ export async function readGameFolder(source, opts = {}) {
     return t;
   });
   const loc = mergeLocalisation(texts.slice(0, locFiles.length));
-  const goods = texts.slice(locFiles.length).flatMap((t) => parseGoods(t));
+  const goods = texts.slice(locFiles.length, locFiles.length + goodsFiles.length).flatMap((t) => parseGoods(t));
   const missing = [];
   if (!locFiles.length) missing.push("localization/english");
   if (!goodsFiles.length) missing.push("common/goods");
+  const mapMissing = [];
+  if (!found.provinces) mapMissing.push("map_data/" + PNG_NAME);
+  if (!regionFiles.length) mapMissing.push("map_data/state_regions");
+  const map = mapMissing.length ? null : {
+    provinces: await found.provinces(),
+    regions: regionFiles.map((f, i) => ({ path: f.path, text: texts[locFiles.length + goodsFiles.length + i] })),
+  };
   return {
     loc, goods, locFiles: locFiles.length, goodsFiles: goodsFiles.length,
-    hasNames: Object.keys(loc).length > 0, missing,
+    hasNames: Object.keys(loc).length > 0, missing, map, mapMissing,
   };
 }

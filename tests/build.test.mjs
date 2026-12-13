@@ -41,6 +41,10 @@ describe("default build (npm run build)", () => {
     html = readFileSync(f, "utf8");
   });
   test("carries the table (marker present)", () => assert.ok(html.includes(TOKENS_MARK)));
+  test("carries the map worker and the seventh view (Map)", () => {
+    assert.ok(html.includes("OffscreenCanvas"), "map worker inlined");
+    assert.ok(html.includes('id="v7"'));
+  });
   test("says which game version the table is for", () => assert.match(html, /\\?"version\\?":\\?"1\.15\.3\\?"/));
 });
 

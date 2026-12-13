@@ -3,7 +3,7 @@
 Run: npm run build && npm run e2e   (needs Python Playwright + chromium; skips without the test saves)
 dist/index.html is the default build, with the code table from tables/.
 
-A. Open the real debug save via #file, screenshot all six views (/tmp/t6-view-N.png), no page errors.
+A. Open the real debug save via #file, screenshot all seven views (/tmp/t6-view-N.png), no page errors.
 B. Open the binary (normal) Spain save: it is read, Kingdom of Spain, no Country select.
 C. Folder following with a stub showDirectoryPicker (fake directory handles served from the same saves):
    follow → newest loads; a newer broken save → message, previous save stays, not re-parsed on the
@@ -18,6 +18,10 @@ F. Binary saves on dist/index.html: the start hint names the table's game versio
    and back without re-parsing, choice remembered across a reload; Spain binary → no select; a save
    from another game version → header warning. Screenshots /tmp/bin-e2e-*.png.
 G. A --no-table build (built here into a temp file): a binary save shows the -debug_mode message.
+H. Map view (key 7): without the game folder → the add-folder card; the UK binary save + the real game
+   folder fixture via #gamedir → map drawn in a worker (timed), metrics switched (legend changes),
+   hover → tooltip with the state name, click → States view with that state selected, Fit/World and
+   zoom buttons, re-render on country switch without re-decoding; Spain too. Screenshots /tmp/map-e2e-*.png.
 """
 import io
 import os
@@ -35,6 +39,7 @@ PAGE = (ROOT / "dist" / "index.html").as_uri()
 SAVE = "/mnt/user-data/uploads/debugmode.v3"
 BINARY = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3"
 UK = "/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3"
+GAME = "/tmp/shots/game/game"  # the user's real game files (read-only fixture, not in the repository)
 FAKE = "src:"
 PARENT = "http://parent.test/"  # two different origins, both served by page.route (no server)
 FRAMED = "http://overseer.test/index.html"  # stub files backed by File objects from a hidden <input type=file> (no network)
@@ -188,7 +193,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
 
-        # ---------- A. open the real save, six views ----------
+        # ---------- A. open the real save, seven views ----------
         page = new_page(browser, errors)
         check(page.is_visible('#start [data-act="follow"]'), "Follow save folder shown when showDirectoryPicker exists")
         check(not page.is_visible(".nofs"), "Firefox/Safari note hidden in Chromium")
@@ -200,7 +205,8 @@ def main():
         check(" · v1." in kick and "not in save" not in kick, f"kicker shows the version: {kick!r}")
         live = page.inner_text("#live")
         check("LOADED SAVE" in live and "debugmode.v3" in live, f"live box: {live!r}")
-        for i in range(1, 7):
+        check(page.eval_on_selector_all("nav a", "as => as.length") == 7, "seven views in the nav")
+        for i in range(1, 8):
             page.keyboard.press(str(i))
             page.wait_for_selector(f"#v{i}.on")
             page.screenshot(path=f"/tmp/t6-view-{i}.png", full_page=True)
@@ -368,6 +374,9 @@ def main():
 
         # ---------- G. --no-table build: binary save → -debug_mode message ----------
         no_table_run(browser, errors)
+
+        # ---------- H. map view ----------
+        map_run(browser, errors)
         browser.close()
 
     check(not errors, f"no page errors {errors}")
@@ -476,6 +485,196 @@ def binary_run(browser, errors):
     warn = page.text_content("#hwarn")
     check("1.15.9" in warn and "1.15.3" in warn and "some values may be missing" in warn, f"version warning: {warn!r}")
     page.screenshot(path="/tmp/bin-e2e-warning.png")
+    ctx.close()
+
+
+def map_hover_state(page):
+    """Move over the canvas on a grid until the tooltip names a state with a value; → (x, y, text)."""
+    box = page.locator("#mcanvas").bounding_box()
+    for fy in [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7]:
+        for fx in [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7]:
+            x, y = box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
+            page.mouse.move(x, y)
+            if page.is_visible("#mtip"):
+                t = page.text_content("#mtip")
+                if " · " in t and ("pops" in t or "%" in t or "levels" in t or "not in save" in t):
+                    return x, y, t
+    return None
+
+
+def map_run(browser, errors):
+    if not (os.path.exists(UK) and os.path.exists(GAME)):
+        print("skip H: UK save or game folder fixture not found")
+        return
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.add_init_script(INIT)
+    page.goto(PAGE)
+    page.evaluate("localStorage.clear()")
+    page.set_input_files("#file", UK)
+    page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+    page.keyboard.press("7")
+    page.wait_for_selector("#v7.on")
+    v7 = page.inner_text("#v7")
+    check("Add your game folder" in v7 and "nothing is uploaded" in v7, f"map without game files → add-folder card: {v7[:90]!r}")
+    check(page.is_visible('#v7 [data-act="game"]'), "the card offers the Add game folder button")
+    page.screenshot(path="/tmp/map-e2e-nofolder.png")
+
+    t0 = time.time()
+    page.set_input_files("#gamedir", GAME)
+    page.wait_for_selector("#v7 #mcanvas", timeout=60000)
+    wall = time.time() - t0
+    ms = int(page.get_attribute("#v7", "data-map-ms"))
+    print(f"   map: game folder read + map drawn after {wall:.1f}s; worker decode+raster {ms} ms")
+    check(ms < 2500, f"provinces.png → full-resolution raster in the worker in < 2.5 s ({ms} ms)")
+    check("names from game files" in page.inner_text("#live"), "names loaded from the same folder")
+    page.wait_for_timeout(300)
+    note = page.text_content("#mnote")
+    check("main group" in note, f"UK: Fit my states fits the main group: {note!r}")
+    leg = page.inner_text("#mlegend")
+    check("pops" in leg and leg.count("–") >= 3, f"population legend: unit and class ranges: {leg!r}")
+    swatches = page.eval_on_selector_all("#mlegend .sw:not(.hatch):not(.dots)", "s => s.map(x => x.style.background)")
+    check(len(swatches) >= 5 and len(set(swatches)) == len(swatches), f"population: {len(swatches)} distinct class swatches")
+    check(int(page.get_attribute("#mwrap", "data-labels")) >= 5, f"state names drawn at Fit ({page.get_attribute('#mwrap', 'data-labels')})")
+    wrap = page.locator("#mwrap").bounding_box()
+    card = page.locator("#v7 .mapcard").bounding_box()
+    check(wrap["width"] > card["width"] - 40 and 0.55 * 1000 <= wrap["height"] <= 0.65 * 1000,
+          f"canvas fills the card width at ~60% of the viewport height ({wrap['width']:.0f}×{wrap['height']:.0f})")
+    page.mouse.move(10, 10)
+    page.screenshot(path="/tmp/map-e2e-uk-pop.png")
+
+    hit = map_hover_state(page)
+    check(hit is not None, f"hover over the British Isles shows a state tooltip: {hit and hit[2]!r}")
+    x, y, tip = hit
+    name = tip.split(" · ")[0]
+    page.select_option("#mmetric", "radicals")
+    leg2 = page.inner_text("#mlegend")
+    check("% of population" in leg2 and leg2 != leg, f"radicals legend: {leg2!r}")
+    page.mouse.move(10, 10)
+    page.wait_for_timeout(100)
+    page.screenshot(path="/tmp/map-e2e-uk-radicals.png")
+    page.mouse.move(x + 1, y)
+    tip2 = page.text_content("#mtip")
+    check(tip2.startswith(name) and "Radicals" in tip2, f"tooltip follows the metric: {tip2!r}")
+    page.wait_for_timeout(100)
+    page.screenshot(path="/tmp/map-e2e-uk-hover.png")
+    hover_ms = float(page.get_attribute("#mwrap", "data-hover-ms"))
+    check(hover_ms < 10, f"hover redraws only the outline overlay ({hover_ms} ms)")
+    paints = []
+    for m in ["pop", "radicals", "pop", "radicals"]:
+        page.select_option("#mmetric", m)
+        page.wait_for_timeout(80)
+        paints.append(int(page.get_attribute("#mwrap", "data-paint-ms")))
+    print(f"   map: full frame at {wrap['width']:.0f}×{wrap['height']:.0f}, dpr 1: {paints} ms")
+    check(max(paints[1:]) < 60, f"full frame at dpr 1 in {paints} ms")
+    page.keyboard.press("1")
+    check(page.is_visible("#v1.on"), "keys switch views right after a metric change (select blurred)")
+    page.keyboard.press("7")
+    page.wait_for_selector("#v7.on")
+    page.mouse.click(x, y, button="right")
+    page.wait_for_timeout(100)
+    check(page.is_visible("#v7.on"), "a right click does not select a state")
+    for m in ["unemployed", "loyalists", "infra", "levels", "owner"]:
+        page.select_option("#mmetric", m)
+        check(len(page.inner_text("#mlegend")) > 5, f"metric {m}: legend {page.inner_text('#mlegend')[:70]!r}")
+    page.mouse.move(10, 10)
+    page.wait_for_timeout(100)
+    page.screenshot(path="/tmp/map-e2e-uk-owner.png")
+    page.select_option("#mmetric", "unemployed")
+    leg_u = page.inner_text("#mlegend")
+    import re
+    nums = [float(v) for v in re.findall(r"([0-9.]+)%", leg_u)]
+    check(nums and max(nums) <= 100, f"unemployment ≤ 100%: {leg_u!r}")
+    check("salaried workforce" in page.text_content("#mnote") + page.inner_text("#mlegend"), "unemployment says its basis")
+    page.screenshot(path="/tmp/map-e2e-uk-unemployed.png")
+
+    n = page.evaluate("__parses")
+    page.select_option("#mmetric", "radicals")
+    page.click('#v7 [data-fit="world"]')
+    page.wait_for_timeout(150)
+    page.screenshot(path="/tmp/map-e2e-uk-world.png")
+    page.click('#v7 [data-z="in"]')
+    page.click('#v7 [data-z="out"]')
+    box = page.locator("#mcanvas").bounding_box()
+    page.click('#v7 [data-fit="mine"]')
+    page.wait_for_timeout(100)
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -300)
+    page.wait_for_timeout(700)
+    check(page.is_visible("#mtip") and page.text_content("#mtip").split(" · ")[0] != "",
+          f"tooltip refreshed after a wheel zoom: {page.text_content('#mtip')!r}")
+    page.click('#v7 [data-fit="world"]')
+    page.wait_for_timeout(100)
+    page.mouse.move(box["x"] + 300, box["y"] + 200)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 360, box["y"] + 240, steps=4)
+    motion_ms = float(page.get_attribute("#mwrap", "data-motion-ms"))
+    page.mouse.up()
+    print(f"   map: frame while dragging (last frame transformed): {motion_ms} ms")
+    check(motion_ms < 10, f"dragging redraws the last frame with a transform ({motion_ms} ms)")
+    check(page.is_visible("#v7.on"), "a drag does not leave the map")
+    page.click('#v7 [data-fit="mine"]')
+    page.wait_for_timeout(100)
+
+    # click the hovered state → States view with it selected
+    page.mouse.move(x, y)
+    page.mouse.click(x, y)
+    page.wait_for_selector("#v3.on", timeout=5000)
+    sel = page.inner_text("#v3 tr.sel")
+    det = page.inner_text("#sdet h3")
+    check(sel.lower().startswith(name.lower()) and det.lower().startswith(name.lower()), f"click → States view with {name!r} selected ({sel[:40]!r})")
+    page.screenshot(path="/tmp/map-e2e-uk-click-states.png")
+
+    # another player country: map re-rendered from the kept raster, no re-parse, no re-decode
+    page.select_option("#country", "6")
+    page.wait_for_function("document.querySelector('#cname').textContent !== 'United Kingdom'")
+    page.keyboard.press("7")
+    page.wait_for_selector("#v7.on #mcanvas")
+    check(page.evaluate("__parses") == n, "switching country does not re-parse")
+    check(page.get_attribute("#v7", "data-map-ms") == str(ms), "switching country keeps the raster (no new decode)")
+    page.click('#v7 [data-fit="mine"]')
+    page.screenshot(path="/tmp/map-e2e-prussia.png")
+
+    # Spain binary save
+    page.set_input_files("#file", BINARY)
+    page.wait_for_function("document.querySelector('#cname').textContent === 'Kingdom of Spain'", timeout=120000)
+    page.keyboard.press("7")
+    page.wait_for_selector("#v7.on #mcanvas")
+    page.click('#v7 [data-fit="mine"]')
+    page.select_option("#mmetric", "radicals")
+    hit = map_hover_state(page)
+    check(hit is not None, f"Spain: hover shows a state tooltip: {hit and hit[2]!r}")
+    page.mouse.move(10, 10)
+    page.wait_for_timeout(100)
+    page.screenshot(path="/tmp/map-e2e-spain-radicals.png")
+    check(page.is_hidden("#err"), "no error banner")
+    ctx.close()
+
+    # dpr 2: the same map, full frames at device resolution
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000}, device_scale_factor=2)
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.goto(PAGE)
+    page.set_input_files("#file", BINARY)
+    page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+    page.set_input_files("#gamedir", GAME)
+    page.keyboard.press("7")
+    page.wait_for_selector("#v7.on #mcanvas", timeout=60000)
+    page.wait_for_timeout(300)
+    paints = []
+    for m in ["pop", "radicals", "pop", "radicals"]:
+        page.select_option("#mmetric", m)
+        page.wait_for_timeout(120)
+        paints.append(int(page.get_attribute("#mwrap", "data-paint-ms")))
+    w = page.locator("#mwrap").bounding_box()
+    print(f"   map: full frame at {w['width']:.0f}×{w['height']:.0f}, dpr 2: {paints} ms")
+    cw = page.evaluate("[document.querySelector('#mcanvas').width, document.querySelector('#mwrap').clientWidth]")
+    check(cw[0] == cw[1] * 2, f"dpr 2: canvas at device resolution {cw}")
+    check(max(paints[1:]) < 150, f"full frame at dpr 2 in {paints} ms")
+    page.screenshot(path="/tmp/map-e2e-spain-dpr2.png")
     ctx.close()
 
 

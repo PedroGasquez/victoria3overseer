@@ -78,6 +78,12 @@ describe("United Kingdom: multiplayer binary save", { skip: !table || !existsSyn
     within(r.model.country.series.gdp.at(-1), 40.95e6, 0.001);
     assert.equal(r.model.states.length, 28);
   });
+  test("allStates covers the whole world and is the same list in every model", () => {
+    assert.ok(r.model.allStates.length > 800, String(r.model.allStates.length));
+    assert.equal(r.model.allStates.filter((x) => x.country === 1).length, 28);
+    assert.equal(r.models[6].allStates, r.model.allStates);
+    assert.ok(r.model.states.some((s) => s.salaried > 0));
+  });
   test("Prussia's model is its own", () => {
     const pru = r.models[6];
     assert.equal(pru.playerId, 6);
