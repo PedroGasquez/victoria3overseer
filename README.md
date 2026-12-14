@@ -56,7 +56,7 @@ That is enough. Two optional extras:
   folder, usually `Documents\Paradox Interactive\Victoria 3\save games`. The page
   checks it every 5 seconds and shows the newest `.v3` whenever the game saves. If
   a new save cannot be read, the previous one stays on screen. The folder is
-  remembered, and on a later visit you may need to click **Reconnect folder** to
+  remembered, and on a later visit you may need to click **Reconnect folders** to
   grant access again.
 - **Game folder.** Pick `…\steamapps\common\Victoria 3` (or its `game` folder) to
   get real names (goods, countries and other keys) from the English

@@ -262,7 +262,7 @@ describe("metrics", () => {
     const c = MODEL.states[2];
     assert.equal(stateValue(MODEL, c, "radicals"), null);
     assert.equal(stateValue(MODEL, c, "infra"), null);
-    assert.equal(stateValue(MODEL, c, "levels"), null, "no buildings extracted for the state → not in save");
+    assert.deepEqual(stateValue(MODEL, c, "levels"), { value: 0 }, "building_manager is required, so no buildings is a real 0 (as in the States view)");
   });
   test("population absent from the save (null counts) → not in save, not 0", () => {
     const s = st(20, "STATE_X", { lower: null, middle: null, upper: null, radicals: null, loyalists: null, unemployed: null, salaried: null });

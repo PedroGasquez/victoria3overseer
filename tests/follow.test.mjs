@@ -407,3 +407,72 @@ describe("readGameFolder: map files", () => {
     assert.deepEqual(r.mapMissing, ["map_data/provinces.png"]);
   });
 });
+
+describe("readGameFolder: the minimal three-folder copy (Program Files workaround)", () => {
+  // Documents\Vic3Overseer\game holding only map_data, common\goods, localization\english.
+  const regions = `STATE_A = { id = 1 provinces = { "x0000FF" } }\n`;
+  const loc = `l_english:\n ESP:0 "Spain"\n g:0 "Grain"\n`;
+  const copy = () => dirH("game", [
+    dirH("map_data", [fileH("provinces.png", { text: "PNG" }), dirH("state_regions", [fileH("00_a.txt", { text: regions })])]),
+    dirH("common", [dirH("goods", [fileH("00_goods.txt", { text: "g = {\n cost = 20\n}\n" })])]),
+    dirH("localization", [dirH("english", [fileH("a_l_english.yml", { text: loc })])]),
+  ]);
+
+  test("directory handle of the copy reads names, goods and map", async () => {
+    const r = await readGameFolder(copy());
+    assert.equal(r.loc.ESP, "Spain");
+    assert.deepEqual(r.goods, [{ key: "g", cost: 20 }]);
+    assert.deepEqual(r.missing, []);
+    assert.deepEqual(r.mapMissing, []);
+    assert.ok(r.map);
+  });
+
+  test("the copy's parent folder (Vic3Overseer containing game/) works too", async () => {
+    const r = await readGameFolder(dirH("Vic3Overseer", [copy()]));
+    assert.equal(r.hasNames, true);
+    assert.ok(r.map);
+  });
+
+  test("file list of exactly that shape, chosen as 'game' or as its parent, forward or back slashes", async () => {
+    const f = (path, text) => ({ path, file: { name: path.split("/").pop(), async text() { return text; } } });
+    const files = (root) => [
+      f(`${root}map_data/provinces.png`, "PNG"),
+      f(`${root}map_data/state_regions/00_a.txt`, regions),
+      f(`${root}common/goods/00_goods.txt`, "g = {\n cost = 20\n}\n"),
+      f(`${root}localization/english/a_l_english.yml`, loc),
+    ];
+    for (const list of [files("game/"), files("Vic3Overseer/game/"), files("game/").map((x) => ({ ...x, path: x.path.replace(/\//g, "\\") }))]) {
+      const r = await readGameFolder(list);
+      assert.equal(r.loc.g, "Grain");
+      assert.deepEqual(r.missing, []);
+      assert.deepEqual(r.mapMissing, []);
+    }
+  });
+});
+
+describe("askInSequence (Reconnect folders: one prompt after the other)", () => {
+  test("asks in order, never two at once, and keeps going after a refusal", async () => {
+    const { askInSequence } = await import("../src/follow.js");
+    const log = [];
+    let open = 0, maxOpen = 0;
+    const ask = async (x) => {
+      log.push("start " + x); open++; maxOpen = Math.max(maxOpen, open);
+      await new Promise((r) => setTimeout(r, 5));
+      open--; log.push("end " + x);
+      return x !== "b";
+    };
+    assert.deepEqual(await askInSequence(["a", "b", "c"], ask), [true, false, true]);
+    assert.deepEqual(log, ["start a", "end a", "start b", "end b", "start c", "end c"]);
+    assert.equal(maxOpen, 1);
+  });
+  test("a throwing ask counts as refused", async () => {
+    const { askInSequence } = await import("../src/follow.js");
+    assert.deepEqual(await askInSequence([1, 2], async (x) => { if (x === 1) throw new Error("no activation"); return true; }), [false, true]);
+  });
+  test("null items are skipped as false without asking", async () => {
+    const { askInSequence } = await import("../src/follow.js");
+    const asked = [];
+    assert.deepEqual(await askInSequence([null, "g"], async (x) => { asked.push(x); return true; }), [false, true]);
+    assert.deepEqual(asked, ["g"]);
+  });
+});

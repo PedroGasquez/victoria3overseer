@@ -115,6 +115,18 @@ html{min-height:100%}body{min-height:100vh}
 .mwrap #mover{position:absolute;inset:0;pointer-events:none}
 .mtip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);font-family:var(--mono);font-size:11.5px;padding:6px 9px;max-width:420px;box-shadow:3px 3px 0 rgba(0,0,0,.25);z-index:2}
 .mapcard .tools{margin-top:12px}
+/* game-folder help card */
+#gamehelp{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(33,26,18,.45)}
+#gamehelp .card{max-width:600px;width:100%;max-height:92vh;overflow:auto;background:var(--paper);box-shadow:6px 6px 0 var(--rule);outline:none}
+#gamehelp h2{font-family:var(--display);font-weight:900;font-size:24px;margin:0 0 12px;line-height:1.15}
+#gamehelp h4{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;margin:16px 0 6px}
+#gamehelp p,#gamehelp li{font-size:14px;margin:6px 0}
+#gamehelp ol{padding-left:20px;margin:6px 0}
+#gamehelp .btn,#gamehelp .lnk{min-height:40px;min-width:40px}
+#gamehelp .lnk{padding:0 8px}
+#gamehelp .path{display:block;font-family:var(--mono);font-size:12px;background:#fffdf6;border:1px solid var(--rule);padding:8px 10px;margin:6px 0;word-break:break-all}
+#gamehelp .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#gamehelp .acts{display:flex;justify-content:flex-end;margin-top:14px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -133,7 +145,8 @@ html{min-height:100%}body{min-height:100vh}
     <button class="btn alt" data-act="follow" hidden>Follow save folder</button>
     <button class="btn alt" data-act="game" hidden>Add game folder</button>
     <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
-    <button class="btn" data-act="reconnect" hidden>Reconnect folder</button>
+    <button class="btn" data-act="reconnect" hidden>Reconnect folders</button>
+    <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
   </div>
   <input type="file" id="gamedir" webkitdirectory multiple hidden>
   <p class="note nofs" hidden></p>
@@ -160,7 +173,8 @@ html{min-height:100%}body{min-height:100vh}
         <button class="lnk" data-act="game" hidden>Game folder</button>
         <label class="lnk" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
         <a class="lnk" href="#" data-act="download" hidden title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
-        <button class="lnk warn" data-act="reconnect" hidden>Reconnect folder</button>
+        <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
+        <button class="lnk warn" data-act="reconnect" hidden>Reconnect folders</button>
       </div>
       <div class="hnote" id="hnote" aria-live="polite"></div>
       <div class="hnote hwarn" id="hwarn" hidden></div>
@@ -179,6 +193,28 @@ html{min-height:100%}body{min-height:100vh}
   <section class="view" id="v6"></section>
   <section class="view" id="v7"></section>
 </main>
+</div>
+<div id="gamehelp" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="gh-title" tabindex="-1">
+    <h2 id="gh-title">Chrome won't open folders inside Program Files</h2>
+    <h4>Option A</h4>
+    <div class="row"><button class="btn" type="button" id="gh-input">Choose folder (upload-free)</button></div>
+    <p>Pick <code>…\steamapps\common\Victoria 3\game</code>. The browser asks to &quot;upload&quot;; nothing leaves your computer. You will need to pick it again on each visit.</p>
+    <div data-picker-only>
+      <h4>Option B</h4>
+      <p>Copy three folders out of <code>…\Victoria 3\game</code> into a new folder such as <code>Documents\Vic3Overseer\game</code>, keeping their paths:</p>
+      <ol>
+        <li><code>map_data</code></li>
+        <li><code>common\goods</code></li>
+        <li><code>localization\english</code></li>
+      </ol>
+      <p>Then use &quot;Game folder&quot; on that copy. It is remembered between visits; copy again after a game patch.</p>
+    </div>
+    <h4>Default Steam path</h4>
+    <code class="path" id="gh-path">C:\Program Files (x86)\Steam\steamapps\common\Victoria 3\game</code>
+    <div class="row"><button class="btn alt" type="button" id="gh-copy">Copy path</button><span id="gh-copied" role="status" aria-live="polite"></span></div>
+    <div class="acts"><button class="btn alt" type="button" id="gh-close">Close</button></div>
+  </div>
 </div>
 <div class="toast" id="toast">Copied to clipboard</div>
 <script type="module" src="./app.js"></script>

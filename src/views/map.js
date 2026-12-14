@@ -19,7 +19,8 @@ const ADD_FOLDER = "Add your game folder (…\\Victoria 3\\game) to draw the map
 const BUTTONS = `<div class="tools">
   <button class="btn alt" data-act="game" hidden>Add game folder</button>
   <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
-  <button class="btn" data-act="reconnect" hidden>Reconnect folder</button>
+  <button class="btn" data-act="reconnect" hidden>Reconnect folders</button>
+  <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
 </div>`;
 
 const card = (title, sub, body) => `<div class="card"><h3>${title}<span>${sub}</span></h3>${body}</div>`;
