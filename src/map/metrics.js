@@ -41,10 +41,11 @@ export function stateValue(model, s, key) {
     }
     case "infra": return wrap(pctOf(s.infraUse, s.infra));
     case "levels": {
-      // Every state has at least a subsistence building, so none extracted means not in save.
+      // building_manager is required (parseSave fails without it): no buildings is a real 0.
+      // Only buildings whose levels are all absent are "not in save".
       if (!Array.isArray(model.buildings)) return null;
       const bl = model.buildings.filter((b) => b.state === s.id);
-      if (!bl.length) return null;
+      if (!bl.length) return { value: 0 };
       const lv = bl.map((b) => b.levels).filter(has);
       return lv.length ? { value: lv.reduce((a, b) => a + b, 0) } : null;
     }

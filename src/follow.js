@@ -261,3 +261,16 @@ export async function readGameFolder(source, opts = {}) {
     hasNames: Object.keys(loc).length > 0, missing, map, mapMissing,
   };
 }
+
+/**
+ * Ask for each item in turn (never two prompts at once) → [granted?] in the same order.
+ * A null item is skipped (false); an ask that throws counts as refused (e.g. Chrome wants a new click).
+ */
+export async function askInSequence(items, ask) {
+  const out = [];
+  for (const it of items) {
+    if (it == null) { out.push(false); continue; }
+    try { out.push(!!(await ask(it))); } catch { out.push(false); }
+  }
+  return out;
+}

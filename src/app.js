@@ -3,8 +3,10 @@
 // from its map_data, the Map view (decoded once in a second worker).
 // Browser glue only; the folder/poll logic lives in follow.js (unit-tested).
 import { Names } from "./gamefiles.js";
-import { createFollower, readGameFolder } from "./follow.js";
+import { createFollower, readGameFolder, askInSequence } from "./follow.js";
 import { folderSupport } from "./env.js";
+import { createAbortPolicy } from "./help.js";
+import { hashForView, pickView, viewFromHash, VIEW_KEYS } from "./route.js";
 import { masthead } from "./views/common.js";
 import { createParseClient, latestWins } from "./parseclient.js";
 import { readPref, writePref, chooseModel, playerOptions, warningText } from "./players.js";
@@ -53,6 +55,8 @@ export const NO_FS_NOTE = "Firefox/Safari: drag a save in instead";
 export const FRAMED_NOTE = "Folder following needs the page opened directly: download this page and open it in Chrome or Edge.";
 export const GAME_INPUT = "Choose folder (upload-free)";
 export const GAME_HINT = `If Chrome said it can't open this folder (Steam in Program Files), use '${GAME_INPUT}' instead.`;
+export const STEAM_PATH = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Victoria 3\\game";
+const VIEW_PREF = "vic3-overseer.view";
 
 const $ = (s) => document.querySelector(s);
 
@@ -98,6 +102,7 @@ export async function loadBytes(buf, label, source = "file") {
 
 // ---------- rendering ----------
 export function showModel(model) {
+  if (!state.model) state.view = pickView({ hash: location.hash, remembered: readView() }); // first save of this visit
   state.model = model;
   renderAll();
   $("#err").hidden = true;
@@ -238,8 +243,23 @@ function setBusy(msg) {
   $("#hnote").textContent = msg;
 }
 
+/** The remembered view key, or null (storage may be missing or throw). */
+function readView() {
+  try { return store?.getItem(VIEW_PREF) ?? null; } catch { return null; }
+}
+
+/** Mirror the shown view into the address (no scroll jump, no history entry) and remember it. */
+function publishView(i) {
+  const h = hashForView(i);
+  try { store?.setItem(VIEW_PREF, VIEW_KEYS[i - 1]); } catch { /* ignore */ }
+  try {
+    if (h && location.hash !== h) history.replaceState(history.state, "", h);
+  } catch { /* sandboxed frames may refuse */ }
+}
+
 export function go(i) {
   state.view = i;
+  if (state.model) publishView(i);
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v" + i));
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", Number(a.dataset.i) === i));
 }
@@ -283,7 +303,7 @@ const showBtns = (act, on) => { shownActs[act] = on; btns(act).forEach((b) => { 
 
 /** Folder buttons inside a rendered view: same visibility and actions as the static ones. */
 function wireActs(root) {
-  const actions = { follow: onFollowClick, game: onGameClick, reconnect: onReconnectClick, download: onDownloadClick };
+  const actions = { follow: onFollowClick, game: onGameClick, reconnect: onReconnectClick, download: onDownloadClick, gamehelp: openGameHelp };
   root.querySelectorAll("[data-act]").forEach((b) => {
     const act = b.dataset.act;
     b.hidden = !shownActs[act];
@@ -304,7 +324,7 @@ function setFolderMode({ picker, framed }) {
   document.querySelectorAll(".framed").forEach((n) => { n.hidden = !framed; });
   document.querySelectorAll(".nofs").forEach((n) => { n.hidden = picker || framed; n.textContent = NO_FS_NOTE + "."; });
   document.querySelectorAll(".gnote").forEach((n) => { n.hidden = picker; });
-  document.querySelectorAll(".fsonly").forEach((n) => { n.hidden = !picker; });
+  document.querySelectorAll(".fsonly, [data-picker-only]").forEach((n) => { n.hidden = !picker; });
 }
 
 /**
@@ -326,12 +346,67 @@ async function pick(id, startIn) {
   }
 }
 
-/** After the game-folder picker gave up: offer the input fallback and say why. */
-function showGameHint() {
+/** After the game-folder picker gave up: offer the input fallback and its hint; the card only when asked. */
+function showGameHint(openCard) {
   showBtns("gameinput", true);
   document.querySelectorAll(".gnote").forEach((n) => { n.hidden = false; });
   document.querySelectorAll(".ghint").forEach((n) => { n.textContent = GAME_HINT; n.hidden = false; });
-  if (state.model) showError(GAME_HINT, { kind: "game" });
+  if (openCard) openGameHelp();
+}
+
+// ---------- game-folder help card ----------
+let helpOpener = null;
+const helpOpen = () => !$("#gamehelp").hidden;
+
+const HAS_INERT = typeof HTMLElement !== "undefined" && "inert" in HTMLElement.prototype;
+/** While the card is open the page behind it cannot take focus (inert; the Tab trap covers old browsers). */
+function setBackgroundInert(on) {
+  if (!HAS_INERT) return;
+  for (const id of ["#app", "#start"]) $(id).inert = on;
+}
+
+export function openGameHelp() {
+  if (helpOpen()) return;
+  helpOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  $("#gh-copied").textContent = "";
+  $("#gamehelp").hidden = false;
+  setBackgroundInert(true);
+  $("#gh-input").focus();
+}
+
+export function closeGameHelp() {
+  if (!helpOpen()) return;
+  $("#gamehelp").hidden = true;
+  setBackgroundInert(false);
+  try { helpOpener?.focus(); } catch { /* ignore */ }
+  helpOpener = null;
+}
+
+async function copyGamePath() {
+  const out = $("#gh-copied");
+  try {
+    await navigator.clipboard.writeText(STEAM_PATH);
+    out.textContent = "Copied";
+  } catch {
+    out.textContent = "Could not copy: select the path above";
+  }
+}
+
+function initGameHelp() {
+  $("#gh-close").addEventListener("click", closeGameHelp);
+  $("#gh-copy").addEventListener("click", copyGamePath);
+  $("#gh-input").addEventListener("click", () => { closeGameHelp(); $("#gamedir").click(); });
+  $("#gamehelp").addEventListener("click", (e) => { if (e.target.id === "gamehelp") closeGameHelp(); });
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !helpOpen()) return;
+    const f = [...$("#gamehelp").querySelectorAll("button")].filter((b) => b.offsetParent !== null);
+    const first = f[0], last = f[f.length - 1], a = document.activeElement;
+    const inside = $("#gamehelp").contains(a);
+    if (!inside || (e.shiftKey && (a === first || a === $("#gamehelp .card"))) || (!e.shiftKey && a === last)) {
+      e.preventDefault();
+      (e.shiftKey && inside ? last : first).focus();
+    }
+  });
 }
 
 export function stopFollowing() {
@@ -363,7 +438,7 @@ async function tick(f) {
   if (r.status === "lost") {
     stopFollowing();
     showBtns("reconnect", true);
-    showError("Lost access to the save folder. Click Reconnect folder to keep following it.");
+    showError("Lost access to the save folder. Click Reconnect folders to keep following it.");
     return;
   }
   if (r.status === "empty" && !state.model) setBusy(`No .v3 saves in ${state.following} yet; waiting for the game to save…`);
@@ -414,10 +489,14 @@ async function onFollowClick() {
   startFollowing(dir);
 }
 
+const abortPolicy = createAbortPolicy();
+
 async function onGameClick() {
+  abortPolicy.start();
   const { dir, aborted } = await pick("v3game");
-  if (aborted) showGameHint(); // a cancel looks the same as Chrome refusing Program Files
+  if (aborted) showGameHint(abortPolicy.aborted()); // a cancel looks the same as Chrome refusing Program Files
   if (!dir) return;
+  abortPolicy.succeeded();
   if (await useGameFolder(dir)) await idbPut("game", dir);
 }
 
@@ -431,12 +510,14 @@ async function granted(h, ask) {
   }
 }
 
-/** Reconnect stored folders. requestPermission needs this click, so both are asked at once. */
+/**
+ * Reconnect stored folders from one click: the save folder first, then the game folder, one prompt
+ * after the other. If Chrome refuses the second (no user activation left), its button stays for a
+ * second click.
+ */
 async function onReconnectClick() {
-  const [s, g] = await Promise.all([
-    handles.saves ? granted(handles.saves, true) : false,
-    handles.game && !state.gameFolder ? granted(handles.game, true) : false,
-  ]);
+  const [s, g] = await askInSequence(
+    [handles.saves, handles.game && !state.gameFolder ? handles.game : null], (h) => granted(h, true));
   if (g) await useGameFolder(handles.game);
   if (s) {
     $("#err").hidden = true; // drop the "Lost access" notice
@@ -446,7 +527,7 @@ async function onReconnectClick() {
   showBtns("reconnect", !!left);
 }
 
-/** On a new visit: resume what is still granted, otherwise offer "Reconnect folder". */
+/** On a new visit: resume what is still granted, otherwise offer "Reconnect folders". */
 async function restore() {
   const [s, g] = await Promise.all([idbGet("saves"), idbGet("game")]);
   handles.saves = s ?? null;
@@ -514,9 +595,19 @@ function init() {
     const a = e.target.closest("a[data-i]");
     if (a) go(Number(a.dataset.i));
   });
+  addEventListener("hashchange", () => {
+    const i = viewFromHash(location.hash);
+    if (state.model && i && i !== state.view) go(i);
+  });
+  initGameHelp();
+  showBtns("gamehelp", true);
   $("#tobrief").addEventListener("click", () => go(6));
   $("#v" + MAP_VIEW).addEventListener("pickstate", (e) => pickState(e.detail.id));
   addEventListener("keydown", (e) => {
+    if (helpOpen()) { // the card is modal: Escape closes it, and no other key reaches the page behind
+      if (e.key === "Escape") { e.preventDefault(); closeGameHelp(); }
+      return;
+    }
     if (!state.model || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|file|button)$/.test(t.type))) return;
@@ -530,6 +621,7 @@ function init() {
   btns("game").forEach((b) => b.addEventListener("click", onGameClick));
   btns("reconnect").forEach((b) => b.addEventListener("click", onReconnectClick));
   btns("download").forEach((b) => b.addEventListener("click", onDownloadClick));
+  btns("gamehelp").forEach((b) => b.addEventListener("click", openGameHelp));
   $("#gamedir").addEventListener("change", onGameInput);
   $("#country").addEventListener("change", (e) => selectCountry(Number(e.target.value)));
   if (TABLE_VERSION !== null) {

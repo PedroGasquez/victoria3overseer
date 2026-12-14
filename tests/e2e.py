@@ -8,7 +8,7 @@ B. Open the binary (normal) Spain save: it is read, Kingdom of Spain, no Country
 C. Folder following with a stub showDirectoryPicker (fake directory handles served from the same saves):
    follow → newest loads; a newer broken save → message, previous save stays, not re-parsed on the
    next poll; game folder → names re-render without re-parsing (view, state and brief choices kept);
-   permission lost → "Reconnect folder"; a cancelled/refused game picker → upload-free fallback hint.
+   permission lost → "Reconnect folders"; a cancelled/refused game picker → upload-free fallback hint.
 D. No File System Access API: folder buttons hidden, note, upload-free game folder input offered.
 E. Inside a cross-origin sandboxed <iframe> (like a Claude artifact), with and without
    allow-same-origin: Follow hidden, framed note + working "Download this page", a save still
@@ -35,7 +35,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = (ROOT / "dist" / "index.html").as_uri()
+PAGE = Path(os.environ.get("E2E_PAGE") or ROOT / "dist" / "index.html").resolve().as_uri()  # E2E_PAGE: run against another build
 SAVE = "/mnt/user-data/uploads/debugmode.v3"
 BINARY = "/mnt/user-data/uploads/46b169cc-autosave_exit.v3"
 UK = "/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3"
@@ -154,6 +154,14 @@ def framed_run(browser, html, sandbox, gamedir):
           f"[{tag}] framed note shown: {note!r}")
     check(frame.is_hidden(".nofs") and frame.is_visible('#start [data-act="gameinput"]'),
           f"[{tag}] upload-free game input offered, no Firefox/Safari note")
+    frame.click('#start [data-act="gamehelp"]')
+    frame.wait_for_selector("#gamehelp:not([hidden])")
+    check(frame.is_visible("#gh-input") and frame.is_hidden("#gamehelp [data-picker-only]")
+          and frame.is_hidden('#start [data-act="game"]'),
+          f"[{tag}] framed help card shows only option A (no option B, no Game folder button)")
+    page.screenshot(path=f"/tmp/friction-framed-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
+    page.keyboard.press("Escape")
+    frame.wait_for_selector("#gamehelp", state="hidden")
     page.screenshot(path=f"/tmp/t6-framed-start-{'so' if 'same-origin' in sandbox else 'opaque'}.png")
     with page.expect_download() as dl:
         frame.click('.framed [data-act="download"]')
@@ -274,10 +282,12 @@ def main():
         page.evaluate("() => { delete __pick.v3game; }")
         check(page.is_hidden('#app [data-act="gameinput"]'), "upload-free game input hidden while the picker works")
         page.click('#app [data-act="game"]')
-        page.wait_for_function("document.querySelector('#err').textContent.includes('Program Files')")
-        err = page.text_content("#err")
-        check("Choose folder (upload-free)" in err and page.is_visible('#app [data-act="gameinput"]'),
-              f"AbortError from the game picker → hint and fallback: {err!r}")
+        page.wait_for_selector("#gamehelp:not([hidden])")
+        check(page.is_hidden("#err") or "Program Files" not in page.text_content("#err"),
+              "AbortError from the game picker → help card, not the red banner")
+        check(page.is_visible('#app [data-act="gameinput"]'), "AbortError from the game picker → upload-free fallback offered")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#gamehelp", state="hidden")
         title_attr = page.get_attribute('#app [data-act="gameinput"]', "title")
         check("Nothing is uploaded" in title_attr, "fallback tooltip says nothing is uploaded")
 
@@ -324,7 +334,7 @@ def main():
         page.screenshot(path="/tmp/t6-follow-names.png")
         page.keyboard.press("1")
 
-        # permission lost → polling stops, "Reconnect folder"; the click resumes following
+        # permission lost → polling stops, "Reconnect folders"; the click resumes following
         page.evaluate("() => { __saves.perm = 'prompt'; }")
         page.wait_for_selector('#app [data-act="reconnect"]:not([hidden])', timeout=15000)
         check("Lost access" in page.text_content("#err"), "permission loss message")
@@ -377,6 +387,11 @@ def main():
 
         # ---------- H. map view ----------
         map_run(browser, errors)
+
+        # ---------- I. game-folder help card; J. hash routing and remembered view ----------
+        help_run(browser, errors)
+        route_run(browser, errors)
+        restore_run(browser, errors)
         browser.close()
 
     check(not errors, f"no page errors {errors}")
@@ -485,6 +500,182 @@ def binary_run(browser, errors):
     warn = page.text_content("#hwarn")
     check("1.15.9" in warn and "1.15.3" in warn and "some values may be missing" in warn, f"version warning: {warn!r}")
     page.screenshot(path="/tmp/bin-e2e-warning.png")
+    ctx.close()
+
+
+def help_run(browser, errors):
+    page = new_page(browser, errors)
+    page.evaluate("""() => { window.__clip = null;
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.__clip = t; } }, configurable: true }); }""")
+    check(page.is_hidden("#gamehelp"), "help card hidden at first")
+    page.click('#start [data-act="game"]')  # stub picker: AbortError
+    page.wait_for_selector("#gamehelp:not([hidden])")
+    title = page.text_content("#gh-title")
+    check(title == "Chrome won't open folders inside Program Files", f"help card title: {title!r}")
+    check(page.is_visible("#gh-input") and page.is_visible("#gamehelp [data-picker-only]"), "both options shown after AbortError")
+    body = page.inner_text("#gamehelp")
+    check("map_data" in body and "common\\goods" in body and "localization\\english" in body and "Vic3Overseer" in body
+          and "nothing leaves your computer" in body, "option B names the three folders; option A says nothing leaves")
+    check(page.evaluate("document.activeElement.id") == "gh-input", "focus moved to the card's first button")
+    check(page.get_attribute("#gamehelp .card", "role") == "dialog", "role=dialog")
+    small = page.evaluate("""() => [...document.querySelectorAll('#gamehelp button')].filter(b => b.offsetHeight < 40).map(b => b.id)""")
+    check(not small, f"all card buttons at least 40px high {small}")
+    check(page.is_hidden("#err") or "Program Files" not in page.text_content("#err"), "not the red error banner")
+    page.screenshot(path="/tmp/friction-help-start.png")
+    page.click("#gh-copy")
+    page.wait_for_function("document.querySelector('#gh-copied').textContent === 'Copied'")
+    check(page.evaluate("__clip") == "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Victoria 3\\game", "Copy path writes the default Steam path")
+    page.evaluate("""() => { navigator.clipboard.writeText = async () => { throw new Error("denied"); }; }""")
+    page.click("#gh-copy")
+    page.wait_for_function("document.querySelector('#gh-copied').textContent.startsWith('Could not copy')")
+    check(True, "clipboard failure is reported, not thrown")
+    # modal: Tab from body stays inside, keys 1-7 do nothing behind it, the page behind is inert
+    page.evaluate("document.activeElement.blur()")
+    for _ in range(8):
+        page.keyboard.press("Tab")
+        check(page.evaluate("!!document.activeElement.closest('#gamehelp')"), "Tab stays inside the card") if _ in (0, 7) else None
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("Shift+Tab")
+    check(page.evaluate("!!document.activeElement.closest('#gamehelp')"), "Shift+Tab from body stays inside the card")
+    check(page.evaluate("document.querySelector('#start').inert && document.querySelector('#app').inert"), "page behind the card is inert")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#gamehelp", state="hidden")
+    check(page.evaluate("document.activeElement.dataset.act") == "game", "Escape closes the card; focus returns to the opener")
+    # a plain Cancel (picker closes after > 1.5 s): inline hint and fallback only; the second one in a row opens the card
+    page.evaluate("""() => { window.showDirectoryPicker = () => new Promise((_, rej) =>
+      setTimeout(() => rej(new DOMException("cancelled", "AbortError")), 1700)); }""")
+    page.click('#start [data-act="game"]')
+    page.wait_for_selector("#start .ghint:not([hidden])", timeout=5000)
+    check(page.is_hidden("#gamehelp") and page.is_visible('#start [data-act="gameinput"]'),
+          "slow Cancel: no card, upload-free button and inline hint shown")
+    page.click('#start [data-act="game"]')
+    page.wait_for_selector("#gamehelp:not([hidden])", timeout=5000)
+    check(True, "second consecutive Cancel opens the card")
+    page.keyboard.press("Escape")
+    page.evaluate("""() => { window.showDirectoryPicker = async () => { throw new DOMException("c", "AbortError"); }; }""")
+    # keys 1-7 are ignored while the card is open (checked with a save on screen below)
+    # reachable from the link; option A opens the webkitdirectory input
+    page.click('#start [data-act="gamehelp"]')
+    page.wait_for_selector("#gamehelp:not([hidden])")
+    with page.expect_file_chooser() as fc:
+        page.click("#gh-input")
+    check(fc.value.is_multiple(), "Choose folder (upload-free) opens the directory input's chooser")
+    check(page.is_hidden("#gamehelp"), "the card closes after option A")
+    page.click('#start [data-act="gamehelp"]')
+    page.click("#gh-close")
+    check(page.is_hidden("#gamehelp"), "Close button closes the card")
+    page.close()
+
+    # with a save on screen: the header link, and an AbortError, show the card; the map card has the link too
+    page = new_page(browser, errors)
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+    page.click('#app [data-act="game"]')
+    page.wait_for_selector("#gamehelp:not([hidden])")
+    check(page.is_hidden("#err"), "with a save shown, the AbortError card does not use the error banner")
+    page.keyboard.press("5")
+    check(page.is_visible("#v1.on"), "keys 1-7 are ignored while the card is open")
+    page.screenshot(path="/tmp/friction-help-app.png")
+    page.keyboard.press("Escape")
+    page.click('#app .lnks [data-act="gamehelp"]')
+    check(page.is_visible("#gamehelp"), "header link 'Where is my game folder?' opens the card")
+    page.keyboard.press("Escape")
+    page.keyboard.press("7")
+    page.click('#v7 [data-act="gamehelp"]')
+    check(page.is_visible("#gamehelp"), "the Map view's add-folder card has the link too")
+    page.close()
+
+
+FAKE_IDB = r"""
+(() => {
+  // In-memory IndexedDB: __stored = {saves, game} (set by the test, then __ready resolves) holds the "remembered" handles.
+  let go; window.__ready = new Promise((r) => { go = r; }); window.__go = go; window.__stored = {};
+  indexedDB.open = () => {
+    const req = {};
+    setTimeout(() => {
+      req.result = { createObjectStore() {}, close() {}, transaction() {
+        const tx = {}; const r = {};
+        tx.objectStore = () => ({
+          get(k) { __ready.then(() => { r.result = __stored[k]; tx.oncomplete(); }); return r; },
+          put(v, k) { __stored[k] = v; setTimeout(() => tx.oncomplete()); return r; } });
+        return tx; } };
+      req.onsuccess();
+    });
+    return req;
+  };
+})();
+"""
+
+
+def restore_run(browser, errors):
+    """Remembered folders on a new visit: granted → newest save loads by itself; 'prompt' → Reconnect folders."""
+    for perm in ["granted", "prompt"]:
+        page = browser.new_page(viewport={"width": 1400, "height": 1000})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+        page.add_init_script(INIT)
+        page.add_init_script(FAKE_IDB)
+        page.goto(PAGE)
+        provide_sources(page)
+        page.evaluate("""(perm) => {
+          const saves = __dir("save games", [__file("old.v3", "src:binary.v3", 1000), __file("debugmode.v3", "src:debug.v3", 2000)]);
+          saves.perm = perm;
+          __stored.saves = saves; __stored.game = null; __go();
+        }""", perm)
+        if perm == "granted":
+            page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+            check("debugmode.v3" in page.inner_text("#live") and "FOLLOWING THE NEWEST SAVE" in page.inner_text("#live"),
+                  "restore: granted folder → the newest save loads automatically")
+            check(page.is_hidden('#app [data-act="reconnect"]'), "restore: no Reconnect button when granted")
+        else:
+            page.wait_for_selector('#start [data-act="reconnect"]:not([hidden])', timeout=10000)
+            check(page.is_hidden("#app") and "reconnect folders" in page.inner_text("#start").lower(),
+                  "restore: permission 'prompt' → Reconnect folders shown, nothing loaded")
+            page.click('#start [data-act="reconnect"]')
+            page.wait_for_selector("#app:not([hidden]) #v1.on .card", timeout=120000)
+            check(page.is_hidden('#app [data-act="reconnect"]'), "restore: Reconnect click loads the newest save")
+        page.close()
+
+
+def route_run(browser, errors):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())
+    page.goto(PAGE + "#map")
+    page.evaluate("localStorage.clear()")
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v7.on", timeout=120000)
+    check("Add your game folder" in page.inner_text("#v7"), "#map opens the Map view (add-folder card without game files)")
+    hist = page.evaluate("history.length")
+    page.keyboard.press("2")
+    page.wait_for_selector("#v2.on")
+    check(page.evaluate("location.hash") == "#economy", "switching to Economy sets #economy")
+    page.click('nav a[data-i="4"]')
+    check(page.evaluate("location.hash") == "#politics" and page.evaluate("history.length") == hist
+          and page.evaluate("scrollY") == 0, "nav click sets #politics (no history entry, no scroll)")
+    page.evaluate("location.hash = '#brief'")
+    page.wait_for_selector("#v6.on")
+    check(page.evaluate("location.hash") == "#brief", "hashchange shows the named view")
+    page.keyboard.press("2")
+    page.reload()
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v2.on", timeout=120000)
+    check(page.evaluate("location.hash") == "#economy", "reload keeps #economy")
+    page.keyboard.press("3")
+    page.goto(PAGE)  # no hash: the remembered view (States) opens
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v3.on", timeout=120000)
+    check(page.evaluate("location.hash") == "#states", "no hash: the remembered view opens and is written to the address")
+    page.goto(PAGE + "#diplomacy")
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v5.on", timeout=120000)
+    check(True, "hash wins over the remembered view")
+    page.goto(PAGE + "#nonsense")
+    page.set_input_files("#file", SAVE)
+    page.wait_for_selector("#app:not([hidden]) #v5.on", timeout=120000)
+    check(True, "unknown hash falls back to the remembered view")
+    page.screenshot(path="/tmp/friction-route.png")
     ctx.close()
 
 
