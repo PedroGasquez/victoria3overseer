@@ -1,8 +1,9 @@
 # Victoria 3 Overseer
 
 A read-only companion for Victoria 3. Open a save and see your country on one
-dashboard: economy, states, politics and diplomacy, plus a "Copy brief" button
-that makes a Markdown or JSON summary you can paste into an AI chat.
+dashboard: economy, states, politics and diplomacy, plus what
+changed since your last save and a "Copy brief" button that makes a Markdown or JSON
+summary you can paste into an AI chat. In English and Portuguese.
 
 It is a single HTML file (`dist/index.html`) that runs entirely in your browser.
 
@@ -40,8 +41,8 @@ profit.
 
 ![Step 5: a state's buildings and profits](docs/img/5-states.png)
 
-**6. Copy a brief for an AI chat.** Pick sections, copy, paste into any AI chat and
-ask for advice.
+**6. Copy a brief for an AI chat.** Pick a question and the sections, copy, and paste
+into any AI chat.
 
 ![Step 6: the status brief](docs/img/6-copy-brief.png)
 
@@ -90,22 +91,36 @@ English localisation and goods files are read, and the folder is not remembered,
 so choose it again on your next visit. Picking the `game` folder instead of
 `Victoria 3` makes the browser list fewer files.
 
+### What changed since the last save
+
+Each save you open or follow leaves a small summary in your browser (figures, laws, wars,
+building profits; never the save itself). When a later save of the same campaign and
+country opens, the Overview shows **Since last save**: the change in each figure, laws and
+wars that began or ended, and buildings that started or stopped losing money. **Compare
+with** picks an older save, and **Clear history** forgets them. Up to 200 are kept per
+campaign. If the save does not name its campaign, the page says that two campaigns with
+the same country could be mixed up.
+
 Keys `1`–`7` switch views:
 
 1. **Overview**: country name, date, GDP and prestige history, society, government, and a list of things that need attention,
-   gravest first. Each one says when it fires (the limits are this page's own, not the game's) and links to
+   gravest first. **Front page image** makes a picture of the campaign to share. Each alert says when it fires (the limits are this page's own, not the game's) and links to
    the page to look at.
-2. **Economy**: where the state's money goes and comes from, market prices, private investment.
+2. **Economy**: where the state's money goes and comes from, every market price
+   (sort, search, and filter the ones 25% or more above or below base), private investment.
 3. **States**: your states, with the buildings and employment of the one you select.
 4. **Politics**: laws in force, interest groups by clout, and political movements.
 5. **Diplomacy**: great powers, pacts, best and worst relations, and wars.
-6. **Copy brief**: choose the sections and Markdown or JSON, then copy.
+6. **Copy brief**: choose a question (or write your own), the sections, and Markdown or JSON, then copy.
 7. **Map**: your states coloured by population, radicals, loyalists, unemployment,
    infrastructure use, building levels or owner. Needs the game folder: the map is
    drawn from its `map_data` (nothing is uploaded). Colours are per state region, so a
    region split between several countries is shaded whole and hatched. Hover a state
    for its value; click it to open it in **States**. **Fit my states** fits your main
    group of states (for a worldwide empire, the home cluster); **World** shows everything.
+
+The page opens in Portuguese when your browser is in Portuguese; **Language** changes it. With
+the game folder, names come from `localization/braz_por` too, where the game has them.
 
 Anything the save does not contain is shown as "not in save" instead of a guess.
 
@@ -123,9 +138,10 @@ names. The table was rebuilt from the author's own pair of saves for game
 version 1.15.3: a normal save and a `-debug_mode` (text) save of the same
 moment, compared value by value.
 
-A game patch can add or renumber codes, so a new patch may need a new table. If
-a save comes from another game version than the table, the page still reads it
-and says in the header that some values may be missing.
+A game patch can add or renumber codes, so a new patch may need a new table. The page
+carries the tables of the three newest game versions in `tables/` and uses the one that
+matches the save. If none does, it reads the save with the nearest one and says in the
+header that some values may be missing.
 
 In multiplayer saves the page shows a **Country:** list of the player countries
 in the save. It starts with the country the save belongs to when it can tell
@@ -141,6 +157,15 @@ easiest way is to save, quit, add `-debug_mode`, load that save and, without unp
 under another name. Debug mode may affect achievements, so you may prefer to do
 this on a separate playthrough.
 
+To make the table yourself, run this with the two saves:
+
+```
+node --max-old-space-size=8192 tools/learn-tokens.mjs normal.v3 debug.v3
+```
+
+It writes `tables/vic3-<version>-tokens.json`. This tool is new and has been tested only on
+small made-up saves, so compare the figures of both saves in the page before trusting it.
+
 ### Debug (text) saves
 
 Saves made with `-debug_mode` are plain text and work without a table. They are
@@ -151,7 +176,8 @@ builds a page without the table that reads text saves only.
 
 Saves and game files are read in your browser and nothing is uploaded. There is
 no server. The only network requests are for the web fonts (loaded from
-cdn.jsdelivr.net). The page never writes to your saves or game files.
+cdn.jsdelivr.net). The page never writes to your saves or game files. It keeps
+the summaries for **Since last save**, your folders and your choices in this browser only.
 
 ## Limits
 
@@ -182,7 +208,7 @@ saves that are not in the repo: a text save at
 `/mnt/user-data/uploads/46b169cc-autosave_exit.v3` (edit the paths at the top of
 `tests/e2e.py`). Without them it prints "skip" and does nothing. Run
 `npm run build` first. It writes screenshots of the seven views and the map to `/tmp`.
-The code table comes from `$OVERSEER_TOKENS` if set, else the newest
+The code tables come from `$OVERSEER_TOKENS` (one file) if set, else the three newest
 `tables/vic3-*-tokens.json`. It also
 loads the page in a cross-origin sandboxed `<iframe>` (with and without
 `allow-same-origin`) to check the framed mode, the self-download, parsing in a
@@ -190,6 +216,21 @@ frame and the folder input. With the binary multiplayer save
 `/mnt/user-data/uploads/b5a92cb3-autosave_exit.v3` it also checks binary saves
 and the **Country:** list, and it builds a `--no-table` page to check the
 `-debug_mode` message for binary saves.
+
+### The example campaign
+
+The **See an example** button appears once the repository has `demo/demo.json.gz`. Make it
+from a save you are happy to publish (player names are removed), then build:
+
+```
+node tools/make-demo.mjs save.v3 --game "C:\Program Files (x86)\Steam\steamapps\common\Victoria 3\game"
+```
+
+### Texts and translation
+
+Every text on the page is written in English in `src/` inside `t("…")`, `tn("…", "…", n)` or
+`msg("…")`, or in an element with `data-i18n`. Portuguese is in `src/i18n/pt.js`, and a test
+fails when a text has no translation.
 
 ### Architecture
 

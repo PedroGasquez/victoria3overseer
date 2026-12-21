@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>Victoria 3 Overseer</title>
+<meta name="description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Everything is read in your browser; nothing is uploaded.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Victoria 3 Overseer">
+<meta property="og:title" content="Victoria 3 Overseer: your country at a glance">
+<meta property="og:description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Everything is read in your browser; nothing is uploaded.">
+<meta property="og:url" content="https://pedrogasquez.github.io/victoria3overseer/">
+<meta property="og:image" content="https://pedrogasquez.github.io/victoria3overseer/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Victoria 3 Overseer: read your save, see your country.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23211a12'/%3E%3Crect x='3' y='3' width='26' height='26' fill='%23f3ead6'/%3E%3Cpath d='M7 23l6-7 5 4 7-11' fill='none' stroke='%23b8121b' stroke-width='3'/%3E%3C/svg%3E">
 <meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). Everything is read locally in the browser; nothing is uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
@@ -36,6 +48,7 @@ h1{font-family:var(--display);font-weight:900;font-size:46px;line-height:1;margi
 nav{display:flex;gap:0;margin-top:16px;border-top:1px solid var(--rule)}
 nav a{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;padding:10px 16px;cursor:pointer;color:var(--ink);text-decoration:none;border-right:1px solid rgba(0,0,0,.15)}
 nav a .k{display:inline-block;border:1px solid var(--rule);padding:0 5px;margin-right:8px;font-size:10px}
+nav a:focus-visible,tr.click:focus-visible,.btn:focus-visible,.lnk:focus-visible,.chip:focus-visible,.sort:focus-visible{outline:3px solid var(--c2);outline-offset:-3px}
 nav a.on{background:var(--ink);color:var(--paper)}
 nav a.on .k{border-color:var(--paper)}
 main{padding:22px 28px 60px}
@@ -127,6 +140,48 @@ html{min-height:100%}body{min-height:100vh}
 #gamehelp .path{display:block;font-family:var(--mono);font-size:12px;background:#fffdf6;border:1px solid var(--rule);padding:8px 10px;margin:6px 0;word-break:break-all}
 #gamehelp .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #gamehelp .acts{display:flex;justify-content:flex-end;margin-top:14px}
+/* comparison, market tools, language, example */
+.gap{margin-top:22px}
+.grid>*{min-width:0}
+.events{list-style:none;margin:0;padding:0;font-size:14px}
+.events li{padding:6px 0 6px 12px;border-bottom:1px dotted rgba(0,0,0,.2);border-left:3px solid var(--rule)}
+.events li.loss,.events li.war{border-left-color:var(--bad)}.events li.profit,.events li.peace{border-left-color:var(--good)}
+.events a{color:var(--ink)}
+details summary{cursor:pointer;font-family:var(--mono);font-size:11px;padding:8px 0}
+.cmpbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:12px;font-family:var(--mono);font-size:11px}
+.trend{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.gbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.gbar input{flex:1;min-width:140px;font-family:var(--serif);font-size:14px;padding:6px 8px}
+.gbar input,.cmpbar select,.checks select,.langs select{background:#fffdf6;color:var(--ink);border:1.5px solid var(--rule)}
+.cmpbar select,.checks select,.langs select{font-family:var(--mono);font-size:12px;padding:5px 6px}
+.checks select{width:100%}
+.chip{font-family:var(--mono);font-size:11px;background:none;color:var(--ink);border:1.5px solid var(--rule);padding:5px 10px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--paper)}.chip:disabled{opacity:.45;cursor:default}
+.sort{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
+.more{margin-top:10px}
+textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
+.demobar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:14px 28px 0;padding:10px 14px;border:1.5px solid var(--rule);background:rgba(217,165,32,.22)}
+.demobar .btn{padding:8px 12px}
+.langs{font-family:var(--mono);font-size:11px;display:flex;align-items:center;gap:6px}
+.lnks .langs select{padding:1px 4px;font-size:11px}
+#start .langs{margin-top:18px}
+.hwarn a{color:inherit}
+@media (max-width:900px){
+  .g4,.g3{grid-template-columns:repeat(2,1fr)}.g2,.g21,.g12{grid-template-columns:1fr}
+  .mrow{flex-wrap:wrap}.side{flex:1 1 100%;order:3}.live{text-align:left}.lnks{justify-content:flex-start}.hnote{text-align:left}.hwarn{margin-left:0;max-width:none}
+  nav{overflow-x:auto}nav a{flex:none}
+  .card{overflow-x:auto}
+}
+@media (max-width:600px){
+  header.mast{padding:14px 14px 0}main{padding:14px 14px 40px}.err,.demobar{margin-left:14px;margin-right:14px}
+  .g4,.g3{grid-template-columns:1fr}.grid{gap:14px}.gap{margin-top:14px}
+  .g3.keep{grid-template-columns:repeat(3,1fr)}
+  h1,#start h1{font-size:34px;overflow-wrap:anywhere}.flag{width:60px;height:40px}.mrow{gap:14px}.title{flex:1 1 60%}
+  #tobrief{flex:1 1 100%;order:4}
+  .lnk{padding:8px 0}.legend{min-width:0}
+  #start{margin:28px auto;padding:0 16px}
+  table{font-size:13px}td,th{padding:5px 4px}
+}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -134,26 +189,28 @@ html{min-height:100%}body{min-height:100vh}
 <section id="start">
   <div class="kick">The Overseer's Gazette · Victoria 3</div>
   <h1>Victoria 3 Overseer</h1>
-  <div class="dateline">Your country at a glance, read from your save. Nothing leaves this page.</div>
+  <div class="dateline" data-i18n>Your country at a glance, read from your save. Nothing leaves this page.</div>
   <div class="drop" id="drop">
-    <label class="btn" for="file">Open a save (.v3)</label>
+    <label class="btn" for="file" data-i18n>Open a save (.v3)</label>
+    <button class="btn alt" type="button" data-act="demo" hidden data-i18n>See an example</button>
     <input type="file" id="file" accept=".v3">
-    <p>…or drop a <code>.v3</code> file anywhere on this page. <span id="savehint">Saves must be text (debug) saves: add <code>-debug_mode</code> to the game's Steam launch options.</span></p>
+    <p><span data-i18n>…or drop a <code>.v3</code> file anywhere on this page.</span> <span id="savehint" data-i18n>Saves must be text (debug) saves: add <code>-debug_mode</code> to the game's Steam launch options.</span></p>
     <div class="busy" id="busy"></div>
   </div>
   <div class="tools">
-    <button class="btn alt" data-act="follow" hidden>Follow save folder</button>
-    <button class="btn alt" data-act="game" hidden>Add game folder</button>
-    <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
-    <button class="btn" data-act="reconnect" hidden>Reconnect folders</button>
-    <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
+    <button class="btn alt" data-act="follow" hidden data-i18n>Follow save folder</button>
+    <button class="btn alt" data-act="game" hidden data-i18n>Add game folder</button>
+    <label class="btn alt" for="gamedir" data-act="gameinput" hidden data-i18n data-i18n-title title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
+    <button class="btn" data-act="reconnect" hidden data-i18n>Reconnect folders</button>
+    <button class="lnk" data-act="gamehelp" type="button" data-i18n>Where is my game folder?</button>
   </div>
   <input type="file" id="gamedir" webkitdirectory multiple hidden>
   <p class="note nofs" hidden></p>
-  <p class="note framed" hidden>Folder following needs the page opened directly: save it as victoria3-overseer.html and open that file in Chrome or Edge. <a href="#" data-act="download" hidden>Download this page</a> (if the download is blocked here, use the copy of the file you were given).</p>
+  <p class="note framed" hidden><span data-i18n>Folder following needs the page opened directly: save it as victoria3-overseer.html and open that file in Chrome or Edge.</span> <a href="#" data-act="download" hidden data-i18n>Download this page</a> <span data-i18n>(if the download is blocked here, use the copy of the file you were given).</span></p>
   <p class="note ghint" hidden></p>
-  <p class="note gnote" hidden>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
-  <p class="note fsonly" hidden>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
+  <p class="note gnote" hidden data-i18n>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
+  <p class="note fsonly" hidden data-i18n>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
+  <div class="langs"><label for="lang1" data-i18n>Language</label> <select id="lang1" data-lang></select></div>
 </section>
 <div id="app" hidden>
 <header class="mast">
@@ -163,26 +220,28 @@ html{min-height:100%}body{min-height:100vh}
       <div class="kick">The Overseer's Gazette · Victoria 3<span id="ver"></span></div>
       <h1 id="cname"></h1>
       <div class="dateline" id="dateline"></div>
-      <div class="cpick" id="cpick" hidden><label for="country">Country:</label> <select id="country"></select></div>
+      <div class="cpick" id="cpick" hidden><label for="country" data-i18n>Country:</label> <select id="country"></select></div>
     </div>
     <div class="side">
       <div class="live" id="live"></div>
       <div class="lnks">
-        <label class="lnk" for="file">Open save</label>
-        <button class="lnk" data-act="follow" hidden>Follow folder</button>
-        <button class="lnk" data-act="game" hidden>Game folder</button>
-        <label class="lnk" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
-        <a class="lnk" href="#" data-act="download" hidden title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
-        <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
-        <button class="lnk warn" data-act="reconnect" hidden>Reconnect folders</button>
+        <label class="lnk" for="file" data-i18n>Open save</label>
+        <button class="lnk" data-act="follow" hidden data-i18n>Follow folder</button>
+        <button class="lnk" data-act="game" hidden data-i18n>Game folder</button>
+        <label class="lnk" for="gamedir" data-act="gameinput" hidden data-i18n data-i18n-title title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
+        <a class="lnk" href="#" data-act="download" hidden data-i18n data-i18n-title title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
+        <button class="lnk" data-act="gamehelp" type="button" data-i18n>Where is my game folder?</button>
+        <button class="lnk warn" data-act="reconnect" hidden data-i18n>Reconnect folders</button>
+        <span class="langs"><label for="lang2" data-i18n>Language</label> <select id="lang2" data-lang></select></span>
       </div>
       <div class="hnote" id="hnote" aria-live="polite"></div>
       <div class="hnote hwarn" id="hwarn" hidden></div>
     </div>
-    <button class="btn" id="tobrief">⧉ Copy brief</button>
+    <button class="btn" id="tobrief">⧉ <span data-i18n>Copy brief</span></button>
   </div>
-  <nav id="nav"></nav>
+  <nav id="nav" aria-label="Pages"></nav>
 </header>
+<div class="demobar" id="demobar" hidden><b data-i18n>Example campaign</b> <span data-i18n>This is a real save that shows how the pages look.</span> <label class="btn" for="file" data-i18n>Open your save</label></div>
 <div class="err" id="err" hidden></div>
 <main>
   <section class="view" id="v1"></section>
@@ -196,27 +255,27 @@ html{min-height:100%}body{min-height:100vh}
 </div>
 <div id="gamehelp" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="gh-title" tabindex="-1">
-    <h2 id="gh-title">Chrome won't open folders inside Program Files</h2>
-    <h4>Option A</h4>
-    <div class="row"><button class="btn" type="button" id="gh-input">Choose folder (upload-free)</button></div>
-    <p>Pick <code>…\steamapps\common\Victoria 3\game</code>. The browser asks to &quot;upload&quot;; nothing leaves your computer. You will need to pick it again on each visit.</p>
+    <h2 id="gh-title" data-i18n>Chrome won't open folders inside Program Files</h2>
+    <h4 data-i18n>Option A</h4>
+    <div class="row"><button class="btn" type="button" id="gh-input" data-i18n>Choose folder (upload-free)</button></div>
+    <p data-i18n>Pick <code>…\steamapps\common\Victoria 3\game</code>. The browser asks to &quot;upload&quot;; nothing leaves your computer. You will need to pick it again on each visit.</p>
     <div data-picker-only>
-      <h4>Option B</h4>
-      <p>Copy three folders out of <code>…\Victoria 3\game</code> into a new folder such as <code>Documents\Vic3Overseer\game</code>, keeping their paths:</p>
+      <h4 data-i18n>Option B</h4>
+      <p data-i18n>Copy three folders out of <code>…\Victoria 3\game</code> into a new folder such as <code>Documents\Vic3Overseer\game</code>, keeping their paths:</p>
       <ol>
         <li><code>map_data</code></li>
         <li><code>common\goods</code></li>
         <li><code>localization\english</code></li>
       </ol>
-      <p>Then use &quot;Game folder&quot; on that copy. It is remembered between visits; copy again after a game patch.</p>
+      <p data-i18n>Then use &quot;Game folder&quot; on that copy. It is remembered between visits; copy again after a game patch.</p>
     </div>
-    <h4>Default Steam path</h4>
+    <h4 data-i18n>Default Steam path</h4>
     <code class="path" id="gh-path">C:\Program Files (x86)\Steam\steamapps\common\Victoria 3\game</code>
-    <div class="row"><button class="btn alt" type="button" id="gh-copy">Copy path</button><span id="gh-copied" role="status" aria-live="polite"></span></div>
-    <div class="acts"><button class="btn alt" type="button" id="gh-close">Close</button></div>
+    <div class="row"><button class="btn alt" type="button" id="gh-copy" data-i18n>Copy path</button><span id="gh-copied" role="status" aria-live="polite"></span></div>
+    <div class="acts"><button class="btn alt" type="button" id="gh-close" data-i18n>Close</button></div>
   </div>
 </div>
-<div class="toast" id="toast">Copied to clipboard</div>
+<div class="toast" id="toast" role="status">Copied to clipboard</div>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

@@ -1,10 +1,12 @@
 // Shared pieces for the view renderers (ported from proto/template.html).
-import { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE } from "../format.js";
+import { fmt, pct, has, fixed, signed, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE } from "../format.js";
+import { t, tn, msg } from "../i18n.js";
 /** A state's population, or null when the save has no pop counts for it. */
 export const statePop = (s) => sumOrNull([s.lower, s.middle, s.upper]);
 import { tidy } from "../names.js";
 import { shownMeta } from "../players.js";
 
+export { t, tn, msg, fixed, signed };
 export { fmt, pct, has, sumOrNull, dateLabel, NOT_IN_SAVE, WEEKLY_NOTE };
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -26,7 +28,6 @@ export const ratio = (a, b) => (has(a) && has(b) && b !== 0 ? a / b : null);
 export const last = (a) => (a?.length ? a[a.length - 1] : null);
 /** "£" + amount, or "not in save" (no currency sign before a gap). */
 export const money = (x) => (has(x) ? "£" + fmt(x) : NOT_IN_SAVE);
-export const signed = (x, d = 0) => (has(x) ? (x > 0 ? "+" : "") + fmt(x, d) : NOT_IN_SAVE);
 
 export const bar = (f, c = "") =>
   `<div class="bar ${c}"><i style="width:${has(f) ? Math.max(0, Math.min(1, f)) * 100 : 0}%"></i></div>`;
@@ -34,7 +35,7 @@ export const bar = (f, c = "") =>
 /** Area sparkline from a series; a short note when the save keeps fewer than two samples. */
 export function spark(vals, w = 640, h = 170, color = "var(--c1)") {
   const v = (vals ?? []).filter(has);
-  if (v.length < 2) return `<div class="note" style="margin:0">History ${NOT_IN_SAVE}.</div>`;
+  if (v.length < 2) return `<div class="note" style="margin:0">${t("History not in save.")}</div>`;
   let mn = Math.min(...v) * 0.97, mx = Math.max(...v) * 1.01;
   if (mx === mn) { mn -= 1; mx += 1; }
   const n = v.length;
@@ -56,7 +57,7 @@ export function playerStates(model) {
 
 export const stateName = (model, N, id) => {
   const s = (model.states ?? []).find((x) => x.id === id);
-  return s?.region ? N.state(s.region) : `State #${esc(id)}`;
+  return s?.region ? N.state(s.region) : `${t("State")} #${esc(id)}`;
 };
 
 export const igsByClout = (model) => [...(model.igs ?? [])].sort((a, b) => (b.clout ?? 0) - (a.clout ?? 0));
@@ -109,12 +110,12 @@ export function masthead(model, names) {
   const tag = playerTag(model);
   const meta = shownMeta(model, names);
   const gov = model.country?.government ? names.key(model.country.government) : null;
-  const parts = [dateLabel(meta.date) ?? `Date ${NOT_IN_SAVE}`, gov, meta.rank ? tidy(meta.rank) : null].filter(Boolean);
+  const parts = [dateLabel(meta.date) ?? t("Date not in save"), gov, meta.rank ? t(tidy(meta.rank)) : null].filter(Boolean);
   // Header flag: stripes (f1), middle band (f2, the main colour), emblem box (f3).
   const cols = [...new Set((meta.flagColors ?? []).map(flagColor).filter(Boolean))];
   const f1 = cols[1] ?? cols[0] ?? "var(--ink)";
   return {
-    title: meta.name ?? (tag ? names.country(tag) : `Country #${model.playerId}`),
+    title: meta.name ?? (tag ? names.country(tag) : `${t("Country")} #${model.playerId}`),
     dateline: parts.join(" · "),
     version: meta.version ?? null, // null → the kicker leaves out "v…"
     flag: [f1, cols.length > 1 ? cols[0] : "var(--paper)", cols[2] ?? f1],

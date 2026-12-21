@@ -195,7 +195,7 @@ describe("overview alerts", () => {
     assert.match(html, /<a class="t" href="#economy" data-view="economy">In debt<\/a>/);
     assert.match(html, /<a class="t" href="#states" data-view="states" data-state="4">Buildings losing money<\/a>/);
     assert.match(html, /high from 80%/);
-    assert.match(html, /not the game's/);
+    assert.match(html, /not the game(&#39;|')s/);
   });
   test("a click asks the app to open the page; Ctrl+click is left to the browser", () => {
     const events = [];

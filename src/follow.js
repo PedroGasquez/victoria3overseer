@@ -2,6 +2,7 @@
 // tested with fake handles: a "directory" is anything with async values() over
 // {kind, name, getFile()} / {kind:"directory", getDirectoryHandle()} entries.
 import { mergeLocalisation, parseGoods } from "./gamefiles.js";
+import { msg } from "./i18n.js";
 
 const PERMISSION_ERRORS = new Set(["NotAllowedError", "SecurityError"]);
 export const isPermissionError = (e) => PERMISSION_ERRORS.has(e?.name);
@@ -141,7 +142,10 @@ async function collect(dir, re, deep, prefix = "") {
   return out;
 }
 
-const LOC_RE = /_l_english\.yml$/i, GOODS_RE = /\.txt$/i, PNG_NAME = "provinces.png";
+/** Localisation folders the page can add over English, by interface language. */
+export const LOC_FOLDER = { pt: "braz_por" };
+const locRe = (folder) => new RegExp(`_l_${folder}\\.yml$`, "i");
+const LOC_RE = locRe("english"), GOODS_RE = /\.txt$/i, PNG_NAME = "provinces.png";
 
 /** The file handle named `name` directly in `dir`, or null. */
 async function fileIn(dir, name) {
@@ -150,15 +154,17 @@ async function fileIn(dir, name) {
 }
 
 /** Directory handle → the localisation, goods and map files it holds (unsorted). */
-async function fromHandle(dir) {
+async function fromHandle(dir, extra) {
   const game = (await child(dir, "game")) ?? dir;
   const english = await childPath(game, ["localization", "english"]);
+  const extraDir = extra ? await childPath(game, ["localization", extra]) : null;
   const goodsDir = await childPath(game, ["common", "goods"]);
   const mapDir = await child(game, "map_data");
   const regionsDir = mapDir && (await child(mapDir, "state_regions"));
   const png = mapDir && (await fileIn(mapDir, PNG_NAME));
   return {
     loc: english ? await collect(english, LOC_RE, true) : [],
+    extra: extraDir ? await collect(extraDir, locRe(extra), true) : [],
     goods: goodsDir ? await collect(goodsDir, GOODS_RE, false) : [],
     regions: regionsDir ? await collect(regionsDir, GOODS_RE, false) : [],
     provinces: png ? () => png.getFile() : null,
@@ -169,10 +175,11 @@ async function fromHandle(dir) {
  * File list from <input webkitdirectory> → the same. `path` is webkitRelativePath,
  * whose first segment is the chosen folder ("Victoria 3" or "game").
  */
-function fromList(list) {
+function fromList(list, extra) {
   const rel = list.map((x) => ({ p: String(x.path).replace(/\\/g, "/").split("/").slice(1).join("/"), file: x.file }));
   const inGame = rel.some((x) => x.p.startsWith("game/"));
-  const loc = [], goods = [], regions = [];
+  const loc = [], goods = [], regions = [], more = [];
+  const extraPath = `localization/${extra}/`;
   let provinces = null;
   for (const { p, file } of rel) {
     if (inGame && !p.startsWith("game/")) continue;
@@ -180,11 +187,12 @@ function fromList(list) {
     const name = q.slice(q.lastIndexOf("/") + 1);
     const read = () => file.text();
     if (q.startsWith("localization/english/") && LOC_RE.test(name)) loc.push({ path: q.slice(21), read });
+    else if (extra && q.startsWith(extraPath) && locRe(extra).test(name)) more.push({ path: q.slice(extraPath.length), read });
     else if (q.startsWith("common/goods/") && !q.slice(13).includes("/") && GOODS_RE.test(name)) goods.push({ path: q.slice(13), read });
     else if (q.startsWith("map_data/state_regions/") && !q.slice(23).includes("/") && GOODS_RE.test(name)) regions.push({ path: q.slice(23), read });
     else if (q.toLowerCase() === "map_data/" + PNG_NAME) provinces = async () => file;
   }
-  return { loc, goods, regions, provinces };
+  return { loc, extra: more, goods, regions, provinces };
 }
 
 // The game applies localization/english/replace/ last, so it overrides every other file.
@@ -206,8 +214,8 @@ export async function mapPool(items, limit, fn) {
   return out;
 }
 
-export const NOT_GAME_FOLDER =
-  "That doesn't look like the Victoria 3 folder — pick …/steamapps/common/Victoria 3 (or its \"game\" folder).";
+export const NOT_GAME_FOLDER = msg(
+  "That doesn't look like the Victoria 3 folder — pick …/steamapps/common/Victoria 3 (or its \"game\" folder).");
 
 /**
  * Read names from a Victoria 3 install: `source` is a directory handle, or the
@@ -217,7 +225,7 @@ export const NOT_GAME_FOLDER =
  * is merged in sorted path order with replace/ last (later wins) before $KEY$
  * references resolve; goods come from game/common/goods/*.txt in filename order
  * (that order is the goods index). Files are read at most `concurrency` at a time.
- * @param opts {concurrency=24, onProgress(done, total)}
+ * @param opts {concurrency=24, onProgress(done, total), lang: "pt" adds localization/braz_por over English}
  * Map files (optional, for the Map view): game/map_data/provinces.png is handed
  * over as a File/Blob (not read here) and game/map_data/state_regions/*.txt are
  * read as text in filename order.
@@ -230,8 +238,8 @@ export const NOT_GAME_FOLDER =
 export async function readGameFolder(source, opts = {}) {
   const concurrency = opts.concurrency ?? 24;
   const onProgress = opts.onProgress ?? (() => {});
-  const found = Array.isArray(source) ? fromList(source) : await fromHandle(source);
-  const locFiles = found.loc.sort(byPath);
+  const found = Array.isArray(source) ? fromList(source, LOC_FOLDER[opts.lang]) : await fromHandle(source, LOC_FOLDER[opts.lang]);
+  const locFiles = [...found.loc.sort(byPath), ...found.extra.sort(byPath)]; // later files win
   const goodsFiles = found.goods.sort(byPath);
   const regionFiles = found.regions.sort(byPath);
   if (!locFiles.length && !goodsFiles.length) throw new Error(NOT_GAME_FOLDER);
@@ -247,7 +255,7 @@ export async function readGameFolder(source, opts = {}) {
   const loc = mergeLocalisation(texts.slice(0, locFiles.length));
   const goods = texts.slice(locFiles.length, locFiles.length + goodsFiles.length).flatMap((t) => parseGoods(t));
   const missing = [];
-  if (!locFiles.length) missing.push("localization/english");
+  if (!found.loc.length) missing.push("localization/english");
   if (!goodsFiles.length) missing.push("common/goods");
   const mapMissing = [];
   if (!found.provinces) mapMissing.push("map_data/" + PNG_NAME);

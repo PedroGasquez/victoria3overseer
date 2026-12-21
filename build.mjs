@@ -2,14 +2,13 @@
 // worker (jomini es build, WASM inlined) → string → Blob URL inside app.js → inline <script>;
 // the map worker (provinces.png → region raster) is inlined the same way.
 //
-//   node build.mjs             dist/index.html with the code table, so it reads normal,
-//                              Ironman and debug saves. Table: $OVERSEER_TOKENS, else the
-//                              newest tables/vic3-*-tokens.json, else private/vic3-*-tokens.json.
+//   node build.mjs             dist/index.html with the code tables, so it reads normal,
+//                              Ironman and debug saves. Tables: $OVERSEER_TOKENS, else the
+//                              newest MAX_TABLES of tables/vic3-*-tokens.json, else of private/.
 //   node build.mjs --no-table  dist/index.html without a table: text (debug) saves only.
 //   --out <file>               write somewhere else than dist/index.html.
-//                             The table is not distributed; never publish this page.
 import { build } from "esbuild";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_RAW_TOTAL_UNDER } from "./src/binary.js";
@@ -34,34 +33,48 @@ const common = {
 
 const list = (dir) => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir)) : []);
 
-/**
- * Code table path: $OVERSEER_TOKENS, else the newest tables/vic3-*-tokens.json,
- * else the newest private/vic3-*-tokens.json, else null.
- * listing: {tables, private} file names (tests); read from disk when absent.
- */
-export function findTokens(env = process.env, listing = null) {
-  if (env.OVERSEER_TOKENS) return env.OVERSEER_TOKENS;
-  for (const dir of ["tables", "private"]) {
-    const files = (listing?.[dir] ?? list(dir)).filter((f) => /^vic3-.*-tokens\.json$/.test(f))
-      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-    if (files.length) return join(ROOT, dir, files.at(-1));
-  }
-  return null;
-}
+/** How many game versions one page reads (each table adds about 45 KB). */
+export const MAX_TABLES = 3;
 
 /**
- * @param {{tokens?: object|null}} opts tokens: the code table ({version, tokens, rawKeys, rawTotalUnder}) or null
+ * Code table paths, newest game version first: [$OVERSEER_TOKENS], else up to MAX_TABLES
+ * tables/vic3-*-tokens.json, else as many from private/, else [].
+ * listing: {tables, private} file names (tests); read from disk when absent.
+ */
+export function findTables(env = process.env, listing = null) {
+  if (env.OVERSEER_TOKENS) return [env.OVERSEER_TOKENS];
+  for (const dir of ["tables", "private"]) {
+    const files = (listing?.[dir] ?? list(dir)).filter((f) => /^vic3-.*-tokens\.json$/.test(f))
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+    if (files.length) return files.slice(0, MAX_TABLES).map((f) => join(ROOT, dir, f));
+  }
+  return [];
+}
+/** The newest code table's path, or null. */
+export const findTokens = (env, listing) => findTables(env, listing)[0] ?? null;
+
+const OG_IMAGE = join(ROOT, "docs", "img", "og.png");
+const DEMO = join(ROOT, "demo", "demo.json.gz");
+
+/**
+ * @param {{tokens?: object|object[]|null, demo?: Buffer|null}} opts
+ *   tokens: code table(s) ({version, tokens, rawKeys, rawTotalUnder}) or null
+ *   demo: gzipped example campaign (tools/make-demo.mjs); default demo/demo.json.gz when it exists
  * @returns {Promise<string>} the page
  */
-export async function buildHtml({ tokens = null } = {}) {
-  const table = tokens && {
-    mark: TOKENS_MARK,
-    version: tokens.version ?? null,
-    tokens: tokens.tokens,
-    rawKeys: tokens.rawKeys ?? [],
-    rawTotalUnder: tokens.rawTotalUnder ?? DEFAULT_RAW_TOTAL_UNDER,
-  };
-  if (table && (!table.tokens || typeof table.tokens !== "object")) throw new Error("code table has no tokens");
+export async function buildHtml({ tokens = null, demo = existsSync(DEMO) ? readFileSync(DEMO) : null } = {}) {
+  const given = tokens === null ? [] : [tokens].flat();
+  const tables = given.map((x) => {
+    if (!x.tokens || typeof x.tokens !== "object") throw new Error("code table has no tokens");
+    return {
+      mark: TOKENS_MARK,
+      version: x.version ?? null,
+      tokens: x.tokens,
+      rawKeys: x.rawKeys ?? [],
+      rawTotalUnder: x.rawTotalUnder ?? DEFAULT_RAW_TOTAL_UNDER,
+    };
+  });
+  const table = tables.length ? tables : null;
 
   const worker = await build({
     ...common,
@@ -77,7 +90,8 @@ export async function buildHtml({ tokens = null } = {}) {
     define: {
       __WORKER_SRC__: JSON.stringify(workerSrc),
       __MAP_WORKER_SRC__: JSON.stringify(mapWorker.outputFiles[0].text),
-      __TABLE_VERSION__: table ? JSON.stringify(String(table.version ?? "")) : "null",
+      __TABLE_VERSION__: table ? JSON.stringify(table.map((x) => x.version).filter(Boolean).join(", ")) : "null",
+      __DEMO__: demo ? JSON.stringify(Buffer.from(demo).toString("base64")) : "null",
     },
   });
   // An inline script must not contain "</script"; "<\/script" means the same in JS strings/regexes.
@@ -97,19 +111,21 @@ async function main(argv) {
   const outFile = o >= 0 && argv[o + 1] ? resolve(argv[o + 1]) : join(ROOT, "dist", "index.html");
   let tokens = null;
   if (!noTable) {
-    const file = findTokens();
-    if (!file || !existsSync(file)) {
-      console.error(file
-        ? `Code table not found: ${file}`
+    const files = findTables();
+    const gone = files.find((f) => !existsSync(f));
+    if (!files.length || gone) {
+      console.error(gone
+        ? `Code table not found: ${gone}`
         : "No code table: put tables/vic3-<version>-tokens.json in place, set OVERSEER_TOKENS=path, or build with --no-table.");
       process.exit(1);
     }
-    tokens = JSON.parse(readFileSync(file, "utf8"));
-    console.log(`code table ${file} (game version ${tokens.version ?? "?"}, ${Object.keys(tokens.tokens ?? {}).length} tokens)`);
+    tokens = files.map((f) => JSON.parse(readFileSync(f, "utf8")));
+    files.forEach((f, i) => console.log(`code table ${f} (game version ${tokens[i].version ?? "?"}, ${Object.keys(tokens[i].tokens ?? {}).length} tokens)`));
   }
   const html = await buildHtml({ tokens });
   mkdirSync(dirname(outFile), { recursive: true });
   writeFileSync(outFile, html);
+  if (existsSync(OG_IMAGE)) copyFileSync(OG_IMAGE, join(dirname(outFile), "og.png")); // link previews only; the page never loads it
   console.log(`${outFile} ${(html.length / 1024).toFixed(0)} KB${noTable ? " (no code table: text saves only)" : ""}`);
 }
 

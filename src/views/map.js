@@ -1,7 +1,7 @@
 // Map view: the shown country's states coloured by a metric, drawn from the
 // player's own game files (map_data). The region raster comes from app state
 // (ui.map, decoded once in a worker); this view only paints and handles input.
-import { esc, fmt, NOT_IN_SAVE } from "./common.js";
+import { esc, fmt, fixed, t, tn, msg, NOT_IN_SAVE } from "./common.js";
 import { METRICS, metric, regionFills, css, LAND, SEA } from "../map/metrics.js";
 import { fitCluster, renderScreen, labelFits, rgba32, outlineMask } from "../map/raster.js";
 
@@ -15,12 +15,12 @@ export const STYLE = {
 };
 const PACKED = Object.fromEntries(Object.entries(STYLE).filter(([, c]) => Array.isArray(c)).map(([k, c]) => [k, rgba32(c)]));
 const LABEL_FONT = '"Libre Caslon Text", Georgia, serif';
-const ADD_FOLDER = "Add your game folder (…\\Victoria 3\\game) to draw the map — the map is drawn from your own game files; nothing is uploaded.";
-const BUTTONS = `<div class="tools">
-  <button class="btn alt" data-act="game" hidden>Add game folder</button>
-  <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
-  <button class="btn" data-act="reconnect" hidden>Reconnect folders</button>
-  <button class="lnk" data-act="gamehelp" type="button">Where is my game folder?</button>
+const addFolder = () => t("Add your game folder (…\\Victoria 3\\game) to draw the map — the map is drawn from your own game files; nothing is uploaded.");
+const buttons = () => `<div class="tools">
+  <button class="btn alt" data-act="game" hidden>${esc(t("Add game folder"))}</button>
+  <label class="btn alt" for="gamedir" data-act="gameinput" hidden title="${esc(t("Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says \"upload\"."))}">${esc(t("Choose folder (upload-free)"))}</label>
+  <button class="btn" data-act="reconnect" hidden>${esc(t("Reconnect folders"))}</button>
+  <button class="lnk" data-act="gamehelp" type="button">${esc(t("Where is my game folder?"))}</button>
 </div>`;
 
 const card = (title, sub, body) => `<div class="card"><h3>${title}<span>${sub}</span></h3>${body}</div>`;
@@ -28,15 +28,15 @@ const card = (title, sub, body) => `<div class="card"><h3>${title}<span>${sub}</
 /** Value with its unit: "10.0% of population", "1.23M pops", "5 levels". */
 export function valueText(m, v, basis) {
   if (v === null || v === undefined) return NOT_IN_SAVE;
-  if (m.key === "pop") return `${fmt(v)} pops`;
-  if (m.key === "levels") return `${fmt(v)} levels`;
-  const of = basis ?? (m.key === "infra" ? "infrastructure" : "population");
-  return `${v.toFixed(1)}% of ${of}`;
+  if (m.key === "pop") return `${fmt(v)} ${t("pops")}`;
+  if (m.key === "levels") return `${fmt(v)} ${t("levels")}`;
+  const of = basis ?? (m.key === "infra" ? msg("infrastructure") : msg("population"));
+  return t("{x}% of {of}", { x: fixed(v, 1), of: t(of) });
 }
 
 const countries = (ids, model, names) => {
   const list = ids.map((c) => (model.tags?.[c] ? names.country(model.tags[c]) : `#${c}`));
-  return list.length > 3 ? `${list.slice(0, 3).join(", ")} +${list.length - 3} more` : list.join(", ");
+  return list.length > 3 ? `${list.slice(0, 3).join(", ")} ${t("+{n} more", { n: list.length - 3 })}` : list.join(", ");
 };
 
 /** Plain tooltip text (set with textContent) for a region under the pointer. */
@@ -48,15 +48,15 @@ export function tipText(f, region, names, model) {
   const parts = [name];
   if (m.key === "owner") {
     parts.push(countries(it.owners, model, names));
-    if (it.split) parts.push(`shared by ${it.owners.length} countries; whole region shaded`);
+    if (it.split) parts.push(t("shared by {n} countries; whole region shaded", { n: it.owners.length }));
     return parts.join(" · ");
   }
   if (it.stateId === undefined) {
     if (it.owners?.length) parts.push(countries(it.owners, model, names));
     return parts.join(" · ");
   }
-  parts.push(`${m.label} ${valueText(m, it.value, it.basis)}`);
-  if (it.split) parts.push(`shared with ${it.split} other countr${it.split === 1 ? "y" : "ies"}; whole region shaded`);
+  parts.push(`${t(m.label)} ${valueText(m, it.value, it.basis)}`);
+  if (it.split) parts.push(tn("shared with {n} other country; whole region shaded", "shared with {n} other countries; whole region shaded", it.split));
   return parts.join(" · ");
 }
 
@@ -68,22 +68,22 @@ export function legendHtml(f, names, model) {
   if (m.ramp === "owner") {
     const own = f.legend.owners ?? [];
     main = own.slice(0, 8).map((o) => sw(css(o.colour), model.tags?.[o.id] ? names.country(model.tags[o.id]) : `#${o.id}`)).join("")
-      + (own.length > 8 ? `<span class="lk">+${own.length - 8} more players</span>` : "")
-      + sw(css(STYLE.land), "others");
+      + (own.length > 8 ? `<span class="lk">${esc(t("+{n} more players", { n: own.length - 8 }))}</span>` : "")
+      + sw(css(STYLE.land), t("others"));
   } else if (f.legend.min === null) {
-    main = `<span class="lk">${esc(m.label)}: ${NOT_IN_SAVE}</span>`;
+    main = `<span class="lk">${esc(t(m.label))}: ${NOT_IN_SAVE}</span>`;
   } else {
-    const unit = m.key === "unemployed" ? `% of ${unitBasis(f)}` : m.unit;
+    const unit = m.key === "unemployed" ? t("% of {of}", { of: t(unitBasis(f)) }) : t(m.unit);
     main = `<span class="lk lunit">${esc(unit)}</span>` + f.legend.classes.filter((c) => c.n)
       .map((c) => sw(css(c.colour), rangeText(m, c.lo, c.hi))).join("");
   }
-  return `${main}<span class="lk"><i class="sw hatch"></i>shared region</span>${m.ramp === "owner" ? "" : `<span class="lk"><i class="sw dots"></i>${NOT_IN_SAVE}</span>`}`;
+  return `${main}<span class="lk"><i class="sw hatch"></i>${esc(t("shared region"))}</span>${m.ramp === "owner" ? "" : `<span class="lk"><i class="sw dots"></i>${NOT_IN_SAVE}</span>`}`;
 }
 /** A class's value range, short: "0.4–2.1%", "0.00–0.04%", "1.2M–3.1M", "120". */
 export function rangeText(m, lo, hi) {
   const count = m.key === "pop" || m.key === "levels";
   const d = !count && hi < 1 ? 2 : 1;
-  const one = (v) => (count ? fmt(v) : v.toFixed(d));
+  const one = (v) => (count ? fmt(v) : fixed(v, d));
   const [a, b] = [one(lo), one(hi)];
   return (a === b ? a : `${a}–${b}`) + (count ? "" : "%");
 }
@@ -91,24 +91,25 @@ export function rangeText(m, lo, hi) {
 function unitBasis(f) {
   if (f.legend.metric.key !== "unemployed") return undefined;
   const b = new Set([...f.info.values()].map((x) => x.basis).filter(Boolean));
-  return b.size === 1 ? [...b][0] : "workforce or population";
+  return b.size === 1 ? [...b][0] : msg("workforce or population");
 }
 
 export function render(model, names, ui = {}) {
+  if (ui?.demo) return card(esc(t("Map")), esc(t("not in the example")), `<p style="margin:0">${esc(t("The map is drawn from your own game files, so the example campaign has none. Open one of your saves and add your game folder to see it."))}</p>`);
   const map = ui?.map ?? { status: "none" };
-  if (map.status === "none") return card("Map", "needs your game files", `<p class="big" style="margin:0">${esc(ADD_FOLDER)}</p>${BUTTONS}`);
+  if (map.status === "none") return card(esc(t("Map")), esc(t("needs your game files")), `<p class="big" style="margin:0">${esc(addFolder())}</p>${buttons()}`);
   if (map.status === "missing") {
-    return card("Map", "map files not found", `<p style="margin:0">Your game folder was read for names, but ${map.missing.map((x) => `<code>game/${esc(x)}</code>`).join(" and ")} ${map.missing.length > 1 ? "were" : "was"} not found, so the map cannot be drawn. ${esc(ADD_FOLDER)}</p>${BUTTONS}`);
+    return card(esc(t("Map")), esc(t("map files not found")), `<p style="margin:0">${t("Your game folder was read for names, but these were not found, so the map cannot be drawn:")} ${map.missing.map((x) => `<code>game/${esc(x)}</code>`).join(", ")}. ${esc(addFolder())}</p>${buttons()}`);
   }
-  if (map.status === "loading") return card("Map", "drawing", `<p class="busy" style="margin:0">Drawing the map from your game files (provinces.png)…</p>`);
-  if (map.status === "error") return card("Map", "could not draw", `<p style="margin:0">Could not draw the map: ${esc(map.message)}</p>${BUTTONS}`);
+  if (map.status === "loading") return card(esc(t("Map")), esc(t("drawing")), `<p class="busy" style="margin:0">${esc(t("Drawing the map from your game files (provinces.png)…"))}</p>`);
+  if (map.status === "error") return card(esc(t("Map")), esc(t("could not draw")), `<p style="margin:0">${esc(t("Could not draw the map: {why}", { why: map.message }))}</p>${buttons()}`);
   const key = metric(ui.mapMetric).key;
-  const opts = METRICS.map((m) => `<option value="${m.key}"${m.key === key ? " selected" : ""}>${esc(m.label)}</option>`).join("");
+  const opts = METRICS.map((m) => `<option value="${m.key}"${m.key === key ? " selected" : ""}>${esc(t(m.label))}</option>`).join("");
   const n = (model.states ?? []).length;
-  return `<div class="card mapcard"><h3>Map<span>${n} states · drawn from your game files</span></h3>
-<div class="mbar"><label class="msel">Show <select id="mmetric">${opts}</select></label>
+  return `<div class="card mapcard"><h3>${esc(t("Map"))}<span>${esc(t("{n} states · drawn from your game files", { n }))}</span></h3>
+<div class="mbar"><label class="msel">${esc(t("Show"))} <select id="mmetric">${opts}</select></label>
 <div class="legend" id="mlegend"></div>
-<div class="mtools"><button class="btn alt" data-fit="mine">Fit my states</button><button class="btn alt" data-fit="world">World</button><button class="btn alt" data-z="in" title="Zoom in">+</button><button class="btn alt" data-z="out" title="Zoom out">−</button></div></div>
+<div class="mtools"><button class="btn alt" data-fit="mine">${esc(t("Fit my states"))}</button><button class="btn alt" data-fit="world">${esc(t("World"))}</button><button class="btn alt" data-z="in" title="${esc(t("Zoom in"))}">+</button><button class="btn alt" data-z="out" title="${esc(t("Zoom out"))}">−</button></div></div>
 <div class="mwrap" id="mwrap"><canvas id="mcanvas"></canvas><canvas id="mover" aria-hidden="true"></canvas><div class="mtip" id="mtip" hidden></div></div>
 <div class="note" id="mnote"></div></div>`;
 }
@@ -129,7 +130,7 @@ export const SETTLE_MS = 120;
  */
 export function bind(root, model, names, ui = {}) {
   const map = ui?.map;
-  if (map?.status !== "ready" || typeof document === "undefined") return () => {};
+  if (ui?.demo || map?.status !== "ready" || typeof document === "undefined") return () => {};
   const { raster, boxes, anchors } = map;
   const regionNames = map.names;
   const n = regionNames.length;
@@ -182,7 +183,7 @@ export function bind(root, model, names, ui = {}) {
     }).filter(Boolean);
     const c = fitCluster(list, Math.round(raster.w * 0.03));
     if (!c) { setFitNote(""); return world(); }
-    setFitNote(c.n < c.of ? `Fit my states: the main group (${c.n} of ${c.of} states); World shows the rest.` : "");
+    setFitNote(c.n < c.of ? t("Fit my states: the main group ({n} of {of} states); World shows the rest.", { n: c.n, of: c.of }) : "");
     fitBox(c);
   };
 

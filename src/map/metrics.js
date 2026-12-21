@@ -1,4 +1,5 @@
 // What the map shows: per-state values from the Model only, colours, legend data.
+import { msg, t } from "../i18n.js";
 // Pure (no DOM). A value missing from the save is null, never a made-up number.
 
 const has = (x) => typeof x === "number" && Number.isFinite(x);
@@ -11,13 +12,13 @@ const pop = (s) => {
 
 /** ramp: "bad" yellow → deep red; "neutral" light → deep blue; "owner" categorical. */
 export const METRICS = [
-  { key: "pop", label: "Population", unit: "pops", ramp: "neutral" },
-  { key: "radicals", label: "Radicals", unit: "% of population", ramp: "bad" },
-  { key: "loyalists", label: "Loyalists", unit: "% of population", ramp: "neutral" },
-  { key: "unemployed", label: "Unemployed", unit: "%", ramp: "bad" },
-  { key: "infra", label: "Infrastructure use", unit: "% of infrastructure", ramp: "neutral" },
-  { key: "levels", label: "Building levels", unit: "levels", ramp: "neutral" },
-  { key: "owner", label: "Owner (political)", unit: "", ramp: "owner" },
+  { key: "pop", label: msg("Population"), unit: msg("pops"), ramp: "neutral" },
+  { key: "radicals", label: msg("Radicals"), unit: msg("% of population"), ramp: "bad" },
+  { key: "loyalists", label: msg("Loyalists"), unit: msg("% of population"), ramp: "neutral" },
+  { key: "unemployed", label: msg("Unemployed"), unit: "%", ramp: "bad" },
+  { key: "infra", label: msg("Infrastructure use"), unit: msg("% of infrastructure"), ramp: "neutral" },
+  { key: "levels", label: msg("Building levels"), unit: msg("levels"), ramp: "neutral" },
+  { key: "owner", label: msg("Owner (political)"), unit: "", ramp: "owner" },
 ];
 export const metric = (key) => METRICS.find((m) => m.key === key) ?? METRICS[0];
 
@@ -35,9 +36,9 @@ export function stateValue(model, s, key) {
     case "loyalists": return wrap(pctOf(s.loyalists, p));
     case "unemployed": {
       const v = has(s.salaried) && s.salaried > 0 && has(s.unemployed) ? pctOf(s.unemployed, s.salaried + s.unemployed) : null;
-      if (v !== null) return { value: v, basis: "salaried workforce" };
+      if (v !== null) return { value: v, basis: msg("salaried workforce") };
       const q = pctOf(s.unemployed, p);
-      return q === null ? null : { value: q, basis: "population" };
+      return q === null ? null : { value: q, basis: msg("population") };
     }
     case "infra": return wrap(pctOf(s.infraUse, s.infra));
     case "levels": {
@@ -162,7 +163,7 @@ export function regionFills(names, model, key) {
     }
     const present = new Set((model.allStates ?? []).map((x) => x.country));
     legend.owners = [...colours].filter(([id]) => present.has(id) || id === model.playerId).map(([id, colour]) => ({ id, colour }));
-    legend.note = "Your country strong, other player countries muted, everyone else plain land.";
+    legend.note = t("Your country strong, other player countries muted, everyone else plain land.");
     return { fills, marks, info, legend };
   }
 
@@ -199,8 +200,8 @@ export function regionFills(names, model, key) {
   }
   if (m.key === "unemployed") {
     legend.note = bases.size > 1
-      ? "Unemployed as % of the salaried workforce plus the unemployed (the save counts them apart); % of population where the save has no salaried workforce for the state."
-      : bases.has("population") ? "% of population (the save has no salaried workforce for these states)." : "Unemployed as % of the salaried workforce plus the unemployed (the save counts them apart).";
+      ? t("Unemployed as % of the salaried workforce plus the unemployed (the save counts them apart); % of population where the save has no salaried workforce for the state.")
+      : bases.has("population") ? t("% of population (the save has no salaried workforce for these states).") : t("Unemployed as % of the salaried workforce plus the unemployed (the save counts them apart).");
   }
   return { fills, marks, info, legend };
 }

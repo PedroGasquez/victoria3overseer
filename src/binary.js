@@ -269,3 +269,19 @@ export function binaryToText(bytes, table) {
   }
   return out.subarray(0, o);
 }
+
+/**
+ * The game version a binary gamestate was saved with ("1.15.3"), read without a code
+ * table: the first string near the start that looks like a version. Null when none does.
+ */
+export function binaryVersion(bytes, limit = 65536) {
+  const end = Math.min(bytes.length, limit) - 4;
+  for (let i = 0; i < end; i++) {
+    if (bytes[i + 1] !== 0 || (bytes[i] !== STR && bytes[i] !== USTR)) continue;
+    const len = bytes[i + 2] | (bytes[i + 3] << 8);
+    if (len < 3 || len > 16 || i + 4 + len > bytes.length) continue;
+    const s = String.fromCharCode(...bytes.subarray(i + 4, i + 4 + len));
+    if (/^\d+\.\d+(\.\d+){0,2}$/.test(s)) return s;
+  }
+  return null;
+}

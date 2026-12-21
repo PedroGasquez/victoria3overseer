@@ -1,5 +1,6 @@
 import { readEnvelope } from "./envelope.js";
-import { binaryToText } from "./binary.js";
+import { binaryToText, binaryVersion } from "./binary.js";
+import { chooseTable } from "./tables.js";
 import * as X from "./extract.js";
 
 /**
@@ -7,8 +8,8 @@ import * as X from "./extract.js";
  * @param {Uint8Array} bytes  whole .v3 file
  * @param {object} jomini     initialized parser (`await Jomini.initialize()`)
  * @param {object} [opts]
- * @param {{version?: string, tokens: object, rawKeys?: string[], rawTotalUnder?: string[]}} [opts.tokens]
- *   code table for binary saves; without it binary saves fail with reason "binary"
+ * @param {object|object[]} [opts.tokens] {version?, tokens, rawKeys?, rawTotalUnder?}
+ *   code table for binary saves, or several (the save's version picks one); without it binary saves fail with reason "binary"
  * @param {number} [opts.playerId]  player country to select
  * @param {string} [opts.preferTag] tag to select when it is a player country
  * @returns {{ok:true, model:object, models:Object<number,object>, defaultId:number}
@@ -17,22 +18,26 @@ import * as X from "./extract.js";
  */
 export function parseSave(bytes, jomini, opts = {}) {
   try {
-    const table = opts?.tokens ?? null;
+    let table = opts?.tokens ?? null;
     let env = readEnvelope(bytes);
     const warnings = [];
     let text = env.gamestate;
     const binary = env.kind === "binary";
     if (binary) {
-      if (!table) return { ok: false, reason: "binary" };
+      if (!table || (Array.isArray(table) && !table.length)) return { ok: false, reason: "binary" };
       env = readEnvelope(bytes, { binary: true });
       if (!env.gamestate) throw new Error("Binary save has no gamestate");
+      if (Array.isArray(table)) table = chooseTable(table, binaryVersion(env.gamestate));
       text = binaryToText(env.gamestate, table);
       env = null; // drop the binary gamestate before jomini allocates
     }
     const r = jomini.parseText(text, { encoding: "utf8" }, (q) => buildModels(q, opts));
     if (binary) {
       const w = versionWarning(r.meta.version, table.version);
-      if (w) warnings.push(w);
+      if (w) {
+        warnings.push(w);
+        for (const m of Object.values(r.models)) m.tableMismatch = { save: r.meta.version ?? null, table: table.version ?? null };
+      }
     }
     for (const m of Object.values(r.models)) m.warnings = warnings;
     return { ok: true, model: r.models[r.defaultId], models: r.models, defaultId: r.defaultId };
@@ -119,6 +124,7 @@ function buildModels(q, opts) {
   }
 
   const meta = X.extractMeta(raw.meta_data);
+  meta.playthrough ??= X.playthroughId({ playthrough_id: at("/playthrough_id") });
   const tags = X.extractTags(raw.country_manager);
   const greatPowers = X.extractGreatPowers(raw.country_rankings);
   const metaId = X.metaCountry(players, countries, raw.meta_data);

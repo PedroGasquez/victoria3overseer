@@ -51,10 +51,10 @@ describe("buildAlerts", () => {
     assert.match(al.find((x) => x.title === "Radical movement").detail, /Liberal at 35\.0%/);
     assert.match(al.find((x) => x.title === "Unhappy interest group").detail, /Landowners: approval -2/);
     const loss = al.find((x) => x.title === "Buildings losing money");
-    assert.match(loss.detail, /^1 private buildings/);
+    assert.match(loss.detail, /^1 private building reports/);
     assert.match(loss.detail, /Textile Mills in Catalonia/);
     assert.doesNotMatch(loss.detail, /Administration/);
-    assert.equal(al.find((x) => x.title === "Unemployment").sev, "md"); // 3 of 30
+    assert.equal(al.find((x) => x.title === "Unemployment").sev, "lo"); // 3 of 33
   });
   test("null pop fields skip radicals and unemployment alerts", () => {
     const m = mk(); m.country.pop = {};
@@ -100,15 +100,16 @@ describe("alert limits", () => {
     assert.equal(b.sev, "md");
     assert.doesNotMatch(b.detail, /%|not in save|NaN/);
   });
-  test("unemployment: note from 5% of the salaried workforce, watch from 10%", () => {
+  test("unemployment: note from 5% of the workforce (salaried + unemployed), watch from 10%", () => {
     for (const [u, sev] of [[0, null], [49, null], [50, "lo"], [99, "lo"], [100, "md"]]) {
-      assert.equal(sevOf(withPop({ population_unemployed_workforce: u, population_salaried_workforce: 1000 }), "Unemployment"), sev, String(u));
+      assert.equal(sevOf(withPop({ population_unemployed_workforce: u, population_salaried_workforce: 1000 - u }), "Unemployment"), sev, String(u));
     }
-    assert.equal(sevOf(withPop({ population_unemployed_workforce: 5, population_salaried_workforce: 0 }), "Unemployment"), null);
+    assert.equal(sevOf(withPop({ population_unemployed_workforce: 5, population_salaried_workforce: null }), "Unemployment"), null);
+    assert.equal(sevOf(withPop({ population_unemployed_workforce: 0, population_salaried_workforce: 0 }), "Unemployment"), null);
   });
   test("sorted high, watch, note; each has a rule and a page to open", () => {
     const al = buildAlerts(mk(), names);
-    assert.deepEqual(al.map((a) => a.sev), ["hi", "hi", "md", "md", "md", "lo"]);
+    assert.deepEqual(al.map((a) => a.sev), ["hi", "hi", "md", "md", "lo", "lo"]);
     for (const a of al) {
       assert.ok(a.rule, a.title);
       assert.ok(VIEW_KEYS.includes(a.view), a.title);
@@ -128,9 +129,9 @@ describe("alert limits", () => {
 describe("brief", () => {
   test("json has header and only selected sections", () => {
     const j = JSON.parse(brief(mk(), names, { overview: true, diplomacy: true }, "json"));
-    assert.deepEqual(Object.keys(j), ["name", "date", "version", "government", "overview", "diplomacy"]);
+    assert.deepEqual(Object.keys(j), ["name", "date", "version", "government", "overview", "diplomacy", "wars"]);
     assert.equal(j.name, "Test");
-    assert.equal(j.overview.alerts.at(-1).title, "In debt");
+    assert.equal(j.overview.alerts.at(-2).title, "In debt");
     assert.deepEqual(Object.keys(j.overview.alerts[0]), ["sev", "title", "detail"]);
     assert.deepEqual(j.diplomacy[0], { action: "Puppet", from: "#7", to: "FRA", since: "1850.1.1" });
   });
