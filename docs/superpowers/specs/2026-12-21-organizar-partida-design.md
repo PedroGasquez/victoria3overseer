@@ -3,7 +3,7 @@
 **Para quê:** quem organiza uma partida multiplayer de Victoria 3 monta a lista de jogadores e
 países no site e manda o convite no Discord, antes de existir um save.
 
-**Protótipo aprovado:** https://claude.ai/artifact/GzxgQP1pAvHumyeCPZGujg (privado do dono do projeto).
+**Protótipo:** aprovado pelo dono do projeto em 21/12/2026.
 
 ## Abordagens
 

@@ -8,8 +8,8 @@ const field = (k, label, m, attrs = "") =>
   `<label class="fld">${label}<input data-f="${k}" value="${esc(m[k])}" ${attrs}></label>`;
 
 const rowHtml = (r, i) => `<tr data-row="${i}">
-  <td><input data-c="player" maxlength="${MAX.player}" value="${esc(r.player)}" placeholder="${esc(t("Free"))}" aria-label="${esc(t("Player"))}"></td>
-  <td><input data-c="country" maxlength="${MAX.country}" value="${esc(r.country)}" list="countries" aria-label="${esc(t("Country"))}"></td>
+  <td><input data-c="player" maxlength="${MAX.player}" value="${esc(r.player)}" placeholder="${esc(t("Player"))}" aria-label="${esc(t("Player"))}"></td>
+  <td><input data-c="country" maxlength="${MAX.country}" value="${esc(r.country)}" list="countries" placeholder="${esc(t("Country"))}" aria-label="${esc(t("Country"))}"></td>
   <td><select data-c="sure" aria-label="${esc(t("Status"))}"></select></td>
   <td><button class="x" type="button" data-remove aria-label="${esc(t("Remove row"))}">✕</button></td></tr>`;
 
