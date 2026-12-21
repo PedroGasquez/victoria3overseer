@@ -1,6 +1,6 @@
 # Melhorias do Victoria 3 Overseer: prioridades e decisões
 
-Data: 2026-12-21. Estado: **proposta, nada implementado**.
+Data: 2026-12-21. Estado: **aprovado; item 1 implementado**, demais itens pendentes.
 
 ## Intenção
 

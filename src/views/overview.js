@@ -3,6 +3,10 @@ import { esc, escNames, fmt, pct, has, sumOrNull, ratio, last, money, bar, spark
 
 const SEV = { hi: "HIGH", md: "WATCH", lo: "NOTE" };
 
+/** The alert's title as a link to its page (and state, when one is to blame). */
+const alertLink = (a) =>
+  `<a class="t" href="#${a.view}" data-view="${a.view}"${has(a.stateId) ? ` data-state="${a.stateId}"` : ""}>${esc(a.title)}</a>`;
+
 export function render(model, names) {
   const N = escNames(names);
   const C = model.country ?? {}, B = C.budget ?? {}, P = C.pop ?? {}, S = C.series ?? {};
@@ -31,7 +35,7 @@ export function render(model, names) {
 </div>
 <div class="grid g21" style="margin-top:22px">
  <div class="card"><h3>Gross Domestic Product<span>history kept in the save</span></h3>${spark(gdp)}</div>
- <div class="card"><h3>Needs attention<span>${alerts.length}</span></h3>${alerts.map((a) => `<div class="alert"><span class="sev ${a.sev}">${SEV[a.sev]}</span><div><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div></div>`).join("") || `<div class="note" style="margin:0">Nothing flagged.</div>`}</div>
+ <div class="card"><h3>Needs attention<span>${alerts.length}</span></h3>${alerts.map((a) => `<div class="alert"><span class="sev ${a.sev}">${SEV[a.sev]}</span><div>${alertLink(a)}<div class="d">${esc(a.detail)}</div><div class="r">${esc(a.rule)}</div></div></div>`).join("") || `<div class="note" style="margin:0">Nothing flagged.</div>`}<div class="note">Limits are the Overseer's own, not the game's.</div></div>
 </div>
 <div class="grid g3" style="margin-top:22px">
  <div class="card"><h3>Society<span>strata</span></h3>
@@ -42,4 +46,14 @@ export function render(model, names) {
   <div class="note">Combined clout ${pct(sumOrNull(gov.map((i) => i.clout)))}</div></div>
  <div class="card"><h3>Prestige<span>now ${fmt(last(S.prestige))}</span></h3>${spark(S.prestige, 360, 130, "var(--ink)")}</div>
 </div>`;
+}
+
+/** An alert's link → "openview" event ({view, stateId|null}) for the app; modified clicks stay with the browser. */
+export function bind(root) {
+  root.querySelectorAll("a[data-view]").forEach((a) => a.addEventListener("click", (e) => {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const { view, state } = a.dataset;
+    root.dispatchEvent(new CustomEvent("openview", { detail: { view, stateId: state === undefined ? null : Number(state) } }));
+  }));
 }

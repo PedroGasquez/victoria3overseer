@@ -32,7 +32,7 @@ function data(model, names, key) {
       debt: B.principal ?? null, credit: B.credit ?? null,
       population: strata.every(has) ? strata.reduce((s, x) => s + x, 0) : null,
       literacy: last(C.series?.literacy),
-      alerts: buildAlerts(model, names),
+      alerts: buildAlerts(model, names).map(({ sev, title, detail }) => ({ sev, title, detail })),
     };
   }
   if (key === "economy") {
