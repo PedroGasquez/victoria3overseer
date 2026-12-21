@@ -16,6 +16,8 @@ are shipped with this project.
 
 **▶ Open it: https://pedrogasquez.github.io/victoria3overseer/**
 
+**💬 Community: [join us on Discord](https://discord.gg/ku4tU3R4yk)**
+
 ![Overview of a Spain campaign in 1857](docs/img/3-overview.png)
 
 ## Step by step
