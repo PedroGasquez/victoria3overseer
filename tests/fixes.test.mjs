@@ -31,7 +31,7 @@ describe("economy: price sort", () => {
 });
 
 describe("weekly income/expenses are labelled as sums of the save's entries", () => {
-  const NOTE = /sum of the save's weekly (income|expense)/i;
+  const NOTE = /sum of the save(&#39;|')s weekly (income|expense)/i;
   test("overview", () => assert.match(overview.render(base(), new Names()), /pass-through/));
   test("economy", () => {
     const h = economy.render(base(), new Names());

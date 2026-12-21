@@ -128,6 +128,12 @@ function flagColors(flag) {
   return out;
 }
 
+/** The campaign's id as text, or null. It may be a word, a number or (large ids) a bigint. */
+export function playthroughId(block) {
+  const id = pick(block, "playthrough_id");
+  return (typeof id === "string" && id) || typeof id === "number" || typeof id === "bigint" ? String(id) : null;
+}
+
 export function extractMeta(meta) {
   const flag = pick(meta, "flag");
   return {
@@ -135,6 +141,7 @@ export function extractMeta(meta) {
     date: gameDate(pick(meta, "game_date")),
     version: pick(meta, "version"),
     rank: pick(meta, "rank"),
+    playthrough: playthroughId(meta),
     flagColors: flagColors(flag),
   };
 }

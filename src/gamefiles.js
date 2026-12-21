@@ -1,5 +1,6 @@
 // Parsers for optional game-folder files, and the Names lookup used by the views.
 import { tidy } from "./names.js";
+import { t } from "./i18n.js";
 
 const LINE = /^\s*([^\s:#"]+):\d*\s*"(.*)"\s*(?:#.*)?$/;
 
@@ -108,7 +109,7 @@ export class Names {
   state(region) { return this.loc[region] ?? tidy(region); }
   good(idx) {
     const g = this.goods[idx];
-    return g ? this.key(g.key) : `Good #${idx}`;
+    return g ? this.key(g.key) : `${t("Good")} #${idx}`;
   }
   goodBase(idx) { return this.goods[idx]?.cost ?? null; }
 }

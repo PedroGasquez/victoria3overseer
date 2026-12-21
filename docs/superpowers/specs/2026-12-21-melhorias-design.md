@@ -1,6 +1,20 @@
 # Melhorias do Victoria 3 Overseer: prioridades e decisões
 
-Data: 2026-12-21. Estado: **aprovado; item 1 implementado**, demais itens pendentes.
+Data: 2026-12-21. Estado: **aprovado e implementado**, com as pendências abaixo.
+
+## Situação da implementação
+
+| # | Situação |
+|---|---|
+| 1 | Pronto. Correção depois da primeira entrega: o desemprego usa assalariados + desempregados como base, igual ao mapa |
+| 2 | Pronto. `playthrough_id` é lido do save, mas falta confirmar em um save real onde ele fica e se não muda durante a campanha |
+| 3 | Aviso e várias tabelas prontos. O gerador foi refeito e só passou por saves sintéticos; falta reproduzir a tabela 1.15.3 com o par real |
+| 4 | Pronto |
+| 5 | Pronto, mas desligado: o botão só aparece quando houver `demo/demo.json.gz`, feito de um save real com `tools/make-demo.mjs` |
+| 6 | Pronto. Falta ver a prévia no Discord ou Reddit depois da publicação |
+| 7, 8, 9, 10 | Prontos |
+
+Nada foi testado com um save real, porque não há nenhum no repositório.
 
 ## Intenção
 
@@ -55,7 +69,7 @@ dados. Qualquer dívida é "HIGH": a Espanha do README recebe o alerta com 24% d
 |---|---|---|---|
 | Dívida / crédito | acima de 0 | 50% | 80% |
 | Radicais / população | – | 10%, ou mais radicais que legalistas | 20% |
-| Desempregados / força assalariada | 5% | 10% | – |
+| Desempregados / (assalariados + desempregados) | 5% | 10% | – |
 
 Os limites são escolha nossa, não regras do jogo, e o texto do alerta deve dizer isso.
 Cada alerta ganha um link para a página do problema; o de prédios abre o estado do pior caso.

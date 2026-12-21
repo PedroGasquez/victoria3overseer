@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 // Multiplayer saves: which player country to show, and the remembered choice.
 // Pure (storage is passed in) so it can be tested without a browser.
 
@@ -45,7 +46,12 @@ export function playerOptions(model, names) {
 }
 
 /** Header note for the model's warnings ("" when none). */
-export const warningText = (model) => (model?.warnings ?? []).join(" ");
+export const warningText = (model) => {
+  const m = model?.tableMismatch;
+  if (!m) return (model?.warnings ?? []).join(" ");
+  return t("Binary save from game version {save}; the code table is for {table} — some values may be missing.",
+    { save: m.save ?? t("unknown"), table: m.table ?? t("an unknown version") });
+};
 
 /**
  * meta_data as it applies to the shown country. In multiplayer saves meta
