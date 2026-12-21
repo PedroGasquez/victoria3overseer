@@ -1,8 +1,9 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { buildAlerts } from "../src/alerts.js";
+import { buildAlerts, LIMITS } from "../src/alerts.js";
 import { brief } from "../src/brief.js";
 import { fmt, pct, dateLabel } from "../src/format.js";
+import { VIEW_KEYS } from "../src/route.js";
 import { Names } from "../src/gamefiles.js";
 
 const names = new Names();
@@ -33,7 +34,7 @@ const withBudget = (b) => { const m = mk(); m.country.budget = { ...m.country.bu
 describe("buildAlerts", () => {
   test("debt alert shows pct used", () => {
     const a = buildAlerts(withBudget({ principal: 244, credit: 1000 }), names).find((x) => x.title === "In debt");
-    assert.equal(a.sev, "hi");
+    assert.equal(a.sev, "lo");
     assert.match(a.detail, /24\.4%/);
   });
   test("no debt alert when principal is 0 or null", () => {
@@ -53,7 +54,7 @@ describe("buildAlerts", () => {
     assert.match(loss.detail, /^1 private buildings/);
     assert.match(loss.detail, /Textile Mills in Catalonia/);
     assert.doesNotMatch(loss.detail, /Administration/);
-    assert.equal(al.find((x) => x.title === "Unemployment").sev, "lo");
+    assert.equal(al.find((x) => x.title === "Unemployment").sev, "md"); // 3 of 30
   });
   test("null pop fields skip radicals and unemployment alerts", () => {
     const m = mk(); m.country.pop = {};
@@ -62,12 +63,75 @@ describe("buildAlerts", () => {
   });
 });
 
+describe("alert limits", () => {
+  const sevOf = (m, title) => buildAlerts(m, names).find((x) => x.title === title)?.sev ?? null;
+  const withPop = (pop) => { const m = mk(); m.country.pop = pop; return m; };
+  const people = (radicals, loyalists) => withPop({
+    population_lower_strata: 900, population_middle_strata: 90, population_upper_strata: 10,
+    population_radicals: radicals, population_loyalists: loyalists,
+  });
+
+  test("debt: note below 50% of credit, watch from 50%, high from 80%", () => {
+    for (const [principal, sev] of [[1, "lo"], [499, "lo"], [500, "md"], [799, "md"], [800, "hi"], [1200, "hi"]]) {
+      assert.equal(sevOf(withBudget({ principal, credit: 1000 }), "In debt"), sev, String(principal));
+    }
+  });
+  test("debt with no credit at all is high; with unknown credit a note", () => {
+    const a = buildAlerts(withBudget({ credit: 0 }), names).find((x) => x.title === "In debt");
+    assert.equal(a.sev, "hi");
+    assert.doesNotMatch(a.detail, /Infinity|NaN|not in save/);
+    assert.equal(sevOf(withBudget({ credit: null }), "In debt"), "lo");
+  });
+  test("radicals: watch from 10% of population, high from 20%", () => {
+    for (const [r, sev] of [[99, null], [100, "md"], [199, "md"], [200, "hi"]]) {
+      assert.equal(sevOf(people(r, 500), "Radicals"), sev, String(r));
+    }
+  });
+  test("radicals: watch when they outnumber loyalists, even when few", () => {
+    assert.equal(sevOf(people(20, 20), "Radicals"), null);
+    assert.equal(sevOf(people(21, 20), "Radicals"), "md");
+  });
+  test("radicals: a missing loyalist or population count is not taken as 0", () => {
+    assert.equal(sevOf(people(50, undefined), "Radicals"), null);
+    const a = buildAlerts(people(100, undefined), names).find((x) => x.title === "Radicals");
+    assert.equal(a.sev, "md");
+    assert.doesNotMatch(a.detail, /not in save|NaN/);
+    const b = buildAlerts(withPop({ population_radicals: 5, population_loyalists: 2 }), names).find((x) => x.title === "Radicals");
+    assert.equal(b.sev, "md");
+    assert.doesNotMatch(b.detail, /%|not in save|NaN/);
+  });
+  test("unemployment: note from 5% of the salaried workforce, watch from 10%", () => {
+    for (const [u, sev] of [[0, null], [49, null], [50, "lo"], [99, "lo"], [100, "md"]]) {
+      assert.equal(sevOf(withPop({ population_unemployed_workforce: u, population_salaried_workforce: 1000 }), "Unemployment"), sev, String(u));
+    }
+    assert.equal(sevOf(withPop({ population_unemployed_workforce: 5, population_salaried_workforce: 0 }), "Unemployment"), null);
+  });
+  test("sorted high, watch, note; each has a rule and a page to open", () => {
+    const al = buildAlerts(mk(), names);
+    assert.deepEqual(al.map((a) => a.sev), ["hi", "hi", "md", "md", "md", "lo"]);
+    for (const a of al) {
+      assert.ok(a.rule, a.title);
+      assert.ok(VIEW_KEYS.includes(a.view), a.title);
+    }
+    assert.match(al.find((a) => a.title === "In debt").rule, new RegExp(`${LIMITS.debt.md * 100}%.*${LIMITS.debt.hi * 100}%`));
+  });
+  test("losing buildings point at the state of the worst one", () => {
+    const m = mk();
+    m.states.push({ id: 2, region: "STATE_VALENCIA" });
+    m.buildings.push({ b: "building_railway", state: 2, levels: 1, profit: -80 });
+    const a = buildAlerts(m, names).find((x) => x.title === "Buildings losing money");
+    assert.equal(a.view, "states");
+    assert.equal(a.stateId, 2);
+  });
+});
+
 describe("brief", () => {
   test("json has header and only selected sections", () => {
     const j = JSON.parse(brief(mk(), names, { overview: true, diplomacy: true }, "json"));
     assert.deepEqual(Object.keys(j), ["name", "date", "version", "government", "overview", "diplomacy"]);
     assert.equal(j.name, "Test");
-    assert.equal(j.overview.alerts[0].title, "In debt");
+    assert.equal(j.overview.alerts.at(-1).title, "In debt");
+    assert.deepEqual(Object.keys(j.overview.alerts[0]), ["sev", "title", "detail"]);
     assert.deepEqual(j.diplomacy[0], { action: "Puppet", from: "#7", to: "FRA", since: "1850.1.1" });
   });
   test("md respects selection and says not in save", () => {

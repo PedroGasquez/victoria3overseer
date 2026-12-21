@@ -28,7 +28,7 @@ Chrome or Edge, **Follow save folder** reloads the newest save on every autosave
 ![Step 2: open a save, follow the save folder, add the game folder](docs/img/2-open-your-save.png)
 
 **3. Read the overview.** GDP, weekly balance, debt, population and the alerts
-that need attention. Keys 1–6 switch pages.
+that need attention. Keys 1–7 switch pages.
 
 **4. Add the game folder for real names.** Pick `…\steamapps\common\Victoria 3\game`.
 If Chrome refuses a folder under Program Files, use **Choose folder (upload-free)**.
@@ -92,7 +92,9 @@ so choose it again on your next visit. Picking the `game` folder instead of
 
 Keys `1`–`7` switch views:
 
-1. **Overview**: country name, date, GDP and prestige history, society, government, and a list of things that need attention.
+1. **Overview**: country name, date, GDP and prestige history, society, government, and a list of things that need attention,
+   gravest first. Each one says when it fires (the limits are this page's own, not the game's) and links to
+   the page to look at.
 2. **Economy**: where the state's money goes and comes from, market prices, private investment.
 3. **States**: your states, with the buildings and employment of the one you select.
 4. **Politics**: laws in force, interest groups by clout, and political movements.

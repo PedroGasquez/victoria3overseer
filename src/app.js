@@ -6,7 +6,7 @@ import { Names } from "./gamefiles.js";
 import { createFollower, readGameFolder, askInSequence } from "./follow.js";
 import { folderSupport } from "./env.js";
 import { createAbortPolicy } from "./help.js";
-import { hashForView, pickView, viewFromHash, VIEW_KEYS } from "./route.js";
+import { hashForView, pickView, viewFromHash, viewFromKey, VIEW_KEYS } from "./route.js";
 import { masthead } from "./views/common.js";
 import { createParseClient, latestWins } from "./parseclient.js";
 import { readPref, writePref, chooseModel, playerOptions, warningText } from "./players.js";
@@ -177,6 +177,13 @@ function drawMap(files) {
     done({ status: "error", message: `${e?.message || "the map worker stopped"} (out of memory?)` });
   };
   w.postMessage({ png: files.provinces, regions: files.regions, scale: MAP_SCALE });
+}
+
+/** An alert's link in the Overview → its page, with the state to blame selected. */
+function openFromAlert({ view, stateId }) {
+  if (stateId !== null) pickState(stateId);
+  else go(viewFromKey(view) ?? 1);
+  scrollTo(0, 0);
 }
 
 /** A click on a state in the map → the States view with that state selected. */
@@ -603,6 +610,7 @@ function init() {
   showBtns("gamehelp", true);
   $("#tobrief").addEventListener("click", () => go(6));
   $("#v" + MAP_VIEW).addEventListener("pickstate", (e) => pickState(e.detail.id));
+  $("#v1").addEventListener("openview", (e) => openFromAlert(e.detail));
   addEventListener("keydown", (e) => {
     if (helpOpen()) { // the card is modal: Escape closes it, and no other key reaches the page behind
       if (e.key === "Escape") { e.preventDefault(); closeGameHelp(); }

@@ -183,3 +183,33 @@ describe("states: population absent from the save", () => {
     assert.ok(html.indexOf('data-id="10"') < html.indexOf('data-id="9"'), "known population sorts first");
   });
 });
+
+describe("overview alerts", () => {
+  const model = {
+    country: { budget: { principal: 900, credit: 1000 } },
+    states: [{ id: 4, region: "STATE_VALENCIA" }],
+    buildings: [{ b: "building_railway", state: 4, levels: 1, profit: -5 }],
+  };
+  test("link to their page and show their rule", () => {
+    const html = overview.render(model, new Names());
+    assert.match(html, /<a class="t" href="#economy" data-view="economy">In debt<\/a>/);
+    assert.match(html, /<a class="t" href="#states" data-view="states" data-state="4">Buildings losing money<\/a>/);
+    assert.match(html, /high from 80%/);
+    assert.match(html, /not the game's/);
+  });
+  test("a click asks the app to open the page; Ctrl+click is left to the browser", () => {
+    const events = [];
+    const link = { dataset: { view: "states", state: "4" }, addEventListener(_, fn) { this.click = fn; } };
+    const root = { querySelectorAll: () => [link], dispatchEvent: (e) => events.push(e) };
+    overview.bind(root);
+    let prevented = 0;
+    const ev = (o = {}) => ({ button: 0, preventDefault: () => prevented++, ...o });
+    link.click(ev({ ctrlKey: true }));
+    assert.equal(events.length + prevented, 0);
+    link.click(ev());
+    delete link.dataset.state;
+    link.click(ev());
+    assert.equal(prevented, 2);
+    assert.deepEqual(events.map((e) => [e.type, e.detail]), [["openview", { view: "states", stateId: 4 }], ["openview", { view: "states", stateId: null }]]);
+  });
+});
