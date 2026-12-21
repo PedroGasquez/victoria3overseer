@@ -15,7 +15,7 @@
 <meta property="og:image:alt" content="Victoria 3 Overseer: read your save, see your country.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23211a12'/%3E%3Crect x='3' y='3' width='26' height='26' fill='%23f3ead6'/%3E%3Cpath d='M7 23l6-7 5 4 7-11' fill='none' stroke='%23b8121b' stroke-width='3'/%3E%3C/svg%3E">
-<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). Everything is read locally in the browser; nothing is uploaded.">
+<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). A side page organizes a multiplayer match: players, countries, rules and an invitation for Discord. Everything is read locally in the browser; nothing is uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-900.css">
@@ -32,7 +32,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:15px}
 body{background-image:radial-gradient(rgba(120,90,40,.06) 1px,transparent 1px);background-size:4px 4px}
-header.mast{padding:18px 28px 0;border-bottom:3px double var(--rule)}
+header.mast{padding:18px 28px 16px;border-bottom:3px double var(--rule)}
 .mrow{display:flex;align-items:flex-end;gap:22px}
 .flag{width:78px;height:52px;border:2px solid var(--rule);background:linear-gradient(var(--f1) 0 25%,var(--f2) 25% 75%,var(--f1) 75%);flex:none;position:relative}
 .flag:after{content:"";position:absolute;left:18%;top:28%;width:18%;height:44%;background:var(--f3);opacity:.55;border-radius:2px}
@@ -45,12 +45,12 @@ h1{font-family:var(--display);font-weight:900;font-size:46px;line-height:1;margi
 @keyframes p{50%{opacity:.25}}
 .btn{font-family:var(--mono);font-weight:600;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:var(--c1);color:#fff;border:0;padding:12px 16px;cursor:pointer;box-shadow:3px 3px 0 var(--rule)}
 .btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rule)}
-nav{display:flex;gap:0;margin-top:16px;border-top:1px solid var(--rule)}
-nav a{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;padding:10px 16px;cursor:pointer;color:var(--ink);text-decoration:none;border-right:1px solid rgba(0,0,0,.15)}
-nav a .k{display:inline-block;border:1px solid var(--rule);padding:0 5px;margin-right:8px;font-size:10px}
+#bar nav a{display:flex;align-items:center;min-height:40px;padding:0 20px;font-family:var(--mono);font-size:12.5px;letter-spacing:.04em;color:var(--ink);text-decoration:none}
+#bar nav a:hover{background:rgba(217,165,32,.28)}
+#bar nav a .k{display:inline-block;border:1px solid var(--rule);padding:0 5px;margin-right:8px;font-size:10px}
 nav a:focus-visible,tr.click:focus-visible,.btn:focus-visible,.lnk:focus-visible,.chip:focus-visible,.sort:focus-visible{outline:3px solid var(--c2);outline-offset:-3px}
-nav a.on{background:var(--ink);color:var(--paper)}
-nav a.on .k{border-color:var(--paper)}
+#bar nav a.on{background:var(--ink);color:var(--paper);font-weight:600}
+#bar nav a.on .k{border-color:var(--paper)}
 main{padding:22px 28px 60px}
 .view{display:none}.view.on{display:block}
 .grid{display:grid;gap:22px}
@@ -163,17 +163,14 @@ textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
 .demobar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:14px 28px 0;padding:10px 14px;border:1.5px solid var(--rule);background:rgba(217,165,32,.22)}
 .demobar .btn{padding:8px 12px}
 .langs{font-family:var(--mono);font-size:11px;display:flex;align-items:center;gap:6px}
-.lnks .langs select{padding:1px 4px;font-size:11px}
-#start .langs{margin-top:18px}
 .hwarn a{color:inherit}
-@media (max-width:900px){
+@media (max-width:1130px){
   .g4,.g3{grid-template-columns:repeat(2,1fr)}.g2,.g21,.g12{grid-template-columns:1fr}
   .mrow{flex-wrap:wrap}.side{flex:1 1 100%;order:3}.live{text-align:left}.lnks{justify-content:flex-start}.hnote{text-align:left}.hwarn{margin-left:0;max-width:none}
-  nav{overflow-x:auto}nav a{flex:none}
   .card{overflow-x:auto}
 }
 @media (max-width:600px){
-  header.mast{padding:14px 14px 0}main{padding:14px 14px 40px}.err,.demobar{margin-left:14px;margin-right:14px}
+  header.mast{padding:14px}main{padding:14px 14px 40px}.err,.demobar{margin-left:14px;margin-right:14px}
   .g4,.g3{grid-template-columns:1fr}.grid{gap:14px}.gap{margin-top:14px}
   .g3.keep{grid-template-columns:repeat(3,1fr)}
   h1,#start h1{font-size:34px;overflow-wrap:anywhere}.flag{width:60px;height:40px}.mrow{gap:14px}.title{flex:1 1 60%}
@@ -182,10 +179,77 @@ textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
   #start{margin:28px auto;padding:0 16px}
   table{font-size:13px}td,th{padding:5px 4px}
 }
+/* side bar */
+#shell{display:flex;align-items:stretch;min-height:100vh}
+#content{flex:1;min-width:0}
+#bar{flex:none;width:232px;height:100vh;position:sticky;top:0;overflow-y:auto;background:var(--paper2);border-right:1.5px solid var(--rule)}
+#bar .brand{display:block;padding:22px 20px 16px;border-bottom:3px double var(--rule);font-family:var(--display);font-weight:900;font-size:23px;line-height:1.05;color:var(--ink);text-decoration:none}
+#bar .opensave{padding:14px 20px;border-bottom:1px solid rgba(0,0,0,.2)}
+#bar .opensave .btn{display:block;text-align:center}
+#bar h2{margin:0;padding:16px 20px 6px;font-family:var(--mono);font-size:12px;font-weight:600;color:var(--c1)}
+#bar .foot{margin-top:14px;padding:12px 20px 20px;border-top:1px solid rgba(0,0,0,.2);font-family:var(--mono);font-size:12px}
+#bar .foot a{display:flex;align-items:center;min-height:40px;color:var(--ink)}
+#bar .langs select{flex:1;min-width:0;min-height:36px}
+#topbar{display:none;align-items:center;gap:12px;padding:8px 14px;border-bottom:1.5px solid var(--rule);background:var(--paper2)}
+#topbar button{min-width:44px;min-height:44px;font-family:var(--mono);font-size:13px;font-weight:600;background:var(--ink);color:var(--paper);border:0;padding:0 14px;cursor:pointer}
+#topbar b{font-family:var(--display);font-size:18px}
+#shade{display:none}
+.guest #bar,.guest #topbar,.guest #shade{display:none}
+/* organize a match */
+#match{padding:26px 28px 60px}
+.mhead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px}
+.mhead>div:first-child{flex:1 1 320px;min-width:0}
+#match h1{overflow-wrap:anywhere}#match .dateline{margin:0;font-size:16px}
+.macts{display:flex;flex-wrap:wrap;gap:12px}
+a.btn{display:inline-block;text-decoration:none}
+.mnote{min-height:1.4em;margin:12px 0;font-family:var(--mono);font-size:13px;color:var(--good)}
+.mwarn{margin:0 0 10px;padding:8px 10px;border:1.5px solid var(--c1);color:#8f0d15;font-size:14px}
+#match .grid{align-items:start}
+.roster{table-layout:fixed}.roster th:nth-child(3){width:29%}.roster th:last-child{width:52px}
+.roster input,.roster select,.fld input,.rules{width:100%;min-height:42px;padding:7px 9px;background:#fffdf6;color:var(--ink);border:1.5px solid var(--rule);border-radius:0;font-family:var(--serif);font-size:15px}
+.roster select:disabled{opacity:1;color:var(--bad)}
+.roster .bad{border-color:var(--c1);background:#fbe9e4}
+#match :is(input,select,textarea,button):focus-visible{outline:3px solid var(--c2);outline-offset:1px}
+.x{width:40px;height:42px;border:0;background:none;color:var(--ink);font-size:16px;cursor:pointer}
+textarea.rules{height:130px;line-height:1.5;resize:vertical}
+.flds{display:flex;flex-direction:column;gap:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.invite{margin:0;padding:12px;background:#2b2d31;color:#f2f3f5;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.shared{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.shared header{padding-bottom:18px;border-bottom:3px double var(--rule)}.shared header p,.shared>p{margin:0}
+.shared .kick a{color:inherit}.shared td{padding:10px 6px;font-size:16px;overflow-wrap:anywhere}.shared .maybe{color:#7d5600}
+.rulestext{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+@media (max-width:900px){
+  #shell{display:block}#topbar{display:flex}
+  #bar{display:none;position:fixed;z-index:11;left:0;top:0;bottom:0;height:auto;width:min(290px,84vw)}
+  .menu #bar{display:block}.menu #shade{display:block;position:fixed;inset:0;z-index:10;background:rgba(33,26,18,.5)}
+  #bar nav a{min-height:44px}
+}
+@media (max-width:600px){
+  #match{padding:18px 14px 40px}
+  .roster input,.roster select,.fld input,textarea.rules{font-size:16px;padding:7px 6px}
+  .roster thead{display:none}.roster,.roster tbody{display:block}
+  .roster tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;padding:10px 0;border-bottom:1px dotted rgba(0,0,0,.35)}
+  .roster td{padding:0;border:0;min-width:0}.roster td:last-child{text-align:right}
+}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div id="shell">
+<aside id="bar">
+  <a class="brand" href="#" id="home">Victoria 3 Overseer</a>
+  <div class="opensave"><label class="btn alt" for="file" data-i18n>Open save</label></div>
+  <nav aria-label="Multiplayer"><h2 data-i18n>Multiplayer</h2><a href="#match" id="tomatch" data-i18n>Organize a match</a></nav>
+  <nav aria-labelledby="navh"><h2 id="navh" data-i18n>My country</h2><div id="nav"></div></nav>
+  <div class="foot"><a href="https://discord.gg/ku4tU3R4yk" target="_blank" rel="noopener noreferrer" data-i18n>Discord community</a>
+  <div class="langs"><label for="lang" data-i18n>Language</label> <select id="lang" data-lang></select></div></div>
+</aside>
+<div id="shade"></div>
+<div id="content">
+<div id="topbar"><button type="button" id="menu" aria-expanded="false" aria-controls="bar" data-i18n>Menu</button><b>Victoria 3 Overseer</b></div>
+<section id="match" hidden></section>
 <section id="start">
   <div class="kick">The Overseer's Gazette · Victoria 3</div>
   <h1>Victoria 3 Overseer</h1>
@@ -210,8 +274,6 @@ textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
   <p class="note ghint" hidden></p>
   <p class="note gnote" hidden data-i18n>Choose folder (upload-free): pick <code>steamapps/common/Victoria 3</code> (or its <code>game</code> folder) for English names. The files are read in this browser and nothing is uploaded, even though the browser asks to "upload" them.</p>
   <p class="note fsonly" hidden data-i18n>Follow save folder: pick <code>Documents/Paradox Interactive/Victoria 3/save games</code>; the newest save is reloaded whenever the game saves. Add game folder (optional, for English names): pick <code>steamapps/common/Victoria 3</code>. Both are only read.</p>
-  <p class="note"><a href="https://discord.gg/ku4tU3R4yk" target="_blank" rel="noopener noreferrer" data-i18n>Join our Discord community</a></p>
-  <div class="langs"><label for="lang1" data-i18n>Language</label> <select id="lang1" data-lang></select></div>
 </section>
 <div id="app" hidden>
 <header class="mast">
@@ -226,22 +288,18 @@ textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
     <div class="side">
       <div class="live" id="live"></div>
       <div class="lnks">
-        <label class="lnk" for="file" data-i18n>Open save</label>
         <button class="lnk" data-act="follow" hidden data-i18n>Follow folder</button>
         <button class="lnk" data-act="game" hidden data-i18n>Game folder</button>
         <label class="lnk" for="gamedir" data-act="gameinput" hidden data-i18n data-i18n-title title="Reads the Victoria 3 game folder in this browser. Nothing is uploaded, even if the browser's prompt says &quot;upload&quot;.">Choose folder (upload-free)</label>
         <a class="lnk" href="#" data-act="download" hidden data-i18n data-i18n-title title="Folder following needs the page opened directly: download this page and open it in Chrome or Edge.">Download page</a>
         <button class="lnk" data-act="gamehelp" type="button" data-i18n>Where is my game folder?</button>
         <button class="lnk warn" data-act="reconnect" hidden data-i18n>Reconnect folders</button>
-        <a class="lnk" href="https://discord.gg/ku4tU3R4yk" target="_blank" rel="noopener noreferrer" data-i18n>Discord community</a>
-        <span class="langs"><label for="lang2" data-i18n>Language</label> <select id="lang2" data-lang></select></span>
       </div>
       <div class="hnote" id="hnote" aria-live="polite"></div>
       <div class="hnote hwarn" id="hwarn" hidden></div>
     </div>
     <button class="btn" id="tobrief">⧉ <span data-i18n>Copy brief</span></button>
   </div>
-  <nav id="nav" aria-label="Pages"></nav>
 </header>
 <div class="demobar" id="demobar" hidden><b data-i18n>Example campaign</b> <span data-i18n>This is a real save that shows how the pages look.</span> <label class="btn" for="file" data-i18n>Open your save</label></div>
 <div class="err" id="err" hidden></div>
@@ -254,6 +312,8 @@ textarea.own{height:90px;margin-top:8px;font-family:var(--serif);font-size:14px}
   <section class="view" id="v6"></section>
   <section class="view" id="v7"></section>
 </main>
+</div>
+</div>
 </div>
 <div id="gamehelp" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="gh-title" tabindex="-1">

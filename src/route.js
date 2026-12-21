@@ -18,3 +18,9 @@ export const viewFromKey = (k) => viewFromHash(typeof k === "string" ? k : "");
 export function pickView({ hash, remembered } = {}) {
   return viewFromHash(hash) ?? viewFromKey(remembered) ?? 1;
 }
+
+/** "#match" → {shared: null} (the organiser's page); "#match=…" → {shared: "…"} (a match in the link); else null. */
+export function matchFromHash(hash) {
+  const m = /^#match(?:=(.*))?$/s.exec(String(hash ?? ""));
+  return m ? { shared: m[1] ?? null } : null;
+}

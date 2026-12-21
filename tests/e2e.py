@@ -168,7 +168,7 @@ def framed_run(browser, html, sandbox, gamedir):
     d = dl.value
     saved = Path(d.path()).read_text(encoding="utf-8")
     check(d.suggested_filename == "victoria3-overseer.html" and saved.startswith("<!DOCTYPE html>")
-          and '<div id="app" hidden' in saved and '<nav id="nav"></nav>' in saved and len(saved) > 0.95 * len(html),
+          and '<div id="app" hidden' in saved and '<div id="nav"></div>' in saved and len(saved) > 0.95 * len(html),
           f"[{tag}] Download this page → {d.suggested_filename} ({len(saved)} chars, untouched start screen)")
 
     t0 = time.time()
@@ -184,7 +184,7 @@ def framed_run(browser, html, sandbox, gamedir):
 
     frame.set_input_files("#gamedir", str(gamedir))
     frame.wait_for_function("document.querySelector('#live').innerText.includes('names from game files')", timeout=30000)
-    frame.click('nav a[data-i="2"]')
+    frame.click('#nav a[data-i="2"]')
     v2 = frame.inner_html("#v2")
     check("Test Good" in v2 and "Good #" not in v2, f"[{tag}] <input webkitdirectory> game folder names the goods")
     check(frame.is_hidden("#err"), f"[{tag}] no game-folder warning (both parts found)")
@@ -213,7 +213,7 @@ def main():
         check(" · v1." in kick and "not in save" not in kick, f"kicker shows the version: {kick!r}")
         live = page.inner_text("#live")
         check("LOADED SAVE" in live and "debugmode.v3" in live, f"live box: {live!r}")
-        check(page.eval_on_selector_all("nav a", "as => as.length") == 7, "seven views in the nav")
+        check(page.eval_on_selector_all("#nav a", "as => as.length") == 7, "seven views in the nav")
         for i in range(1, 8):
             page.keyboard.press(str(i))
             page.wait_for_selector(f"#v{i}.on")
@@ -651,7 +651,7 @@ def route_run(browser, errors):
     page.keyboard.press("2")
     page.wait_for_selector("#v2.on")
     check(page.evaluate("location.hash") == "#economy", "switching to Economy sets #economy")
-    page.click('nav a[data-i="4"]')
+    page.click('#nav a[data-i="4"]')
     check(page.evaluate("location.hash") == "#politics" and page.evaluate("history.length") == hist
           and page.evaluate("scrollY") == 0, "nav click sets #politics (no history entry, no scroll)")
     page.evaluate("location.hash = '#brief'")
