@@ -6,7 +6,7 @@ import { Names } from "./gamefiles.js";
 import { createFollower, readGameFolder, askInSequence } from "./follow.js";
 import { folderSupport } from "./env.js";
 import { createAbortPolicy } from "./help.js";
-import { hashForView, pickView, viewFromHash, viewFromKey, VIEW_KEYS } from "./route.js";
+import { hashForView, matchFromHash, pickView, viewFromHash, viewFromKey, VIEW_KEYS } from "./route.js";
 import { masthead } from "./views/common.js";
 import { createParseClient, latestWins } from "./parseclient.js";
 import { readPref, writePref, chooseModel, playerOptions, warningText } from "./players.js";
@@ -23,6 +23,8 @@ import * as politics from "./views/politics.js";
 import * as diplomacy from "./views/diplomacy.js";
 import * as brief from "./views/brief.js";
 import * as mapView from "./views/map.js";
+import { newMatch, cleanMatch, isBlank, encodeMatch, decodeMatch } from "./match.js";
+import { renderEditor, bindEditor, renderShared, bindShared } from "./views/match.js";
 
 /* global __WORKER_SRC__, __MAP_WORKER_SRC__, __TABLE_VERSION__, __DEMO__ */
 // Example campaign built in (gzipped JSON {model, goods}, base64), or null.
@@ -44,6 +46,7 @@ export const BINARY_MSG = msg("This is a binary save, which the Overseer cannot 
 
 export const state = {
   model: null, names: new Names(), label: "", view: 1,
+  page: "save", // "save" (start screen or the seven views) | "match" (organizing) | "shared" (a match from a link)
   result: null, // last good parse result: {model, models: {id: Model}, defaultId}
   countryTag: null, // country chosen in the "Country:" select this session
   source: "file", // "file" (opened/dropped) | "folder" (followed)
@@ -65,6 +68,8 @@ const gameHint = () => t(GAME_HINT, { button: t(GAME_INPUT) });
 const REPO = "https://github.com/PedroGasquez/victoria3overseer";
 export const STEAM_PATH = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Victoria 3\\game";
 const VIEW_PREF = "vic3-overseer.view";
+const MATCH_PREF = "vic3-overseer.match";
+const SITE = "https://pedrogasquez.github.io/victoria3overseer/"; // for links made from a downloaded or framed copy
 
 const $ = (s) => document.querySelector(s);
 
@@ -224,6 +229,7 @@ async function changeLang(l) {
   try { store?.setItem(LANG_KEY, getLang()); } catch { /* ignore */ }
   translatePage();
   if (state.model) { renderAll(); go(state.view); }
+  if (state.page !== "save") renderMatch();
   if (gameSource) await useGameFolder(gameSource.dir, gameSource.name, { keepMap: true });
 }
 
@@ -233,8 +239,7 @@ export function showModel(model) {
   state.model = model;
   renderAll();
   $("#err").hidden = true;
-  $("#start").hidden = true;
-  $("#app").hidden = false;
+  showPage(state.page); // a followed save that reloads leaves the match page alone
   go(state.view);
 }
 
@@ -249,7 +254,7 @@ export function renderAll() {
   $("#flag").style.setProperty("--f1", m.flag[0]);
   $("#flag").style.setProperty("--f2", m.flag[1]);
   $("#flag").style.setProperty("--f3", m.flag[2]);
-  document.title = `${m.title} · Victoria 3 Overseer`;
+  setTitle();
   renderCountryPick();
   const warn = warningText(model);
   $("#hwarn").textContent = warn;
@@ -392,25 +397,130 @@ function readView() {
   try { return store?.getItem(VIEW_PREF) ?? null; } catch { return null; }
 }
 
+// ---------- pages: the save's views, or a multiplayer match ----------
+let match = newMatch(); // the one being organized; kept in localStorage
+let shared = null; // the match in the address, or null when that link is damaged
+
+function setTitle() {
+  const own = state.page === "save" ? (state.model ? masthead(state.model, state.names).title : "")
+    : state.page === "match" ? t("Organize a match") : shared?.name || t("Victoria 3 match");
+  document.title = (own ? own + " · " : "") + "Victoria 3 Overseer";
+}
+
+function showPage(page) {
+  state.page = page;
+  const save = page === "save";
+  $("#match").hidden = save;
+  $("#start").hidden = !save || !!state.model;
+  $("#app").hidden = !save || !state.model;
+  document.body.classList.toggle("guest", page === "shared");
+  openMenu(false);
+  markNav();
+  setTitle();
+}
+
+/** Highlight the page on screen in the side bar. */
+function markNav() {
+  const mark = (a, on) => {
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  };
+  document.querySelectorAll("#nav a").forEach((a) => mark(a, state.page === "save" && !!state.model && Number(a.dataset.i) === state.view));
+  mark($("#tomatch"), state.page === "match");
+}
+
+function setHash(h) {
+  try {
+    if (location.hash !== h) history.replaceState(history.state, "", h || location.pathname + location.search);
+  } catch { /* sandboxed frames may refuse */ }
+}
+
+/** Back to the save's pages; without a save, to the start screen. */
+function showSave(i = null) {
+  if (state.page !== "save") showPage("save");
+  if (state.model) return go(i ?? state.view);
+  setHash(i ? hashForView(i) : ""); // the page to open once a save is read
+  if (i) setBusy(t("Open a save to see this page."));
+}
+
+/** Draw the match page again (another match, or another language). */
+function renderMatch() {
+  const old = $("#match"), el = old.cloneNode(false); // a fresh element drops the old listeners
+  old.replaceWith(el);
+  if (state.page === "shared") {
+    el.innerHTML = renderShared(shared);
+    bindShared(el, {
+      mustAsk: !isBlank(match),
+      home: () => { setHash(""); showSave(); },
+      edit: () => { match = shared; saveMatch(); openMatch(); },
+    });
+    return;
+  }
+  el.innerHTML = renderEditor(match);
+  bindEditor(el, match, {
+    changed: saveMatch,
+    blank: () => isBlank(match),
+    reset: () => { match = newMatch(); saveMatch(); renderMatch(); $("#match [data-f=name]").focus(); },
+    link: (m) => (/^https?:$/.test(location.protocol) && window.top === window ? location.origin + location.pathname : SITE) + "#match=" + encodeMatch(m),
+    copy: async (s) => { try { await navigator.clipboard.writeText(s); return true; } catch { return copyByHand(s); } },
+  });
+}
+
+/** Copy without the clipboard API (a page opened from a file, older browsers). */
+function copyByHand(s) {
+  const ta = document.createElement("textarea");
+  ta.value = s;
+  ta.style.cssText = "position:fixed;opacity:0";
+  const back = document.activeElement;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* not allowed */ }
+  ta.remove();
+  back?.focus?.();
+  return ok;
+}
+
+function saveMatch() {
+  try { store?.setItem(MATCH_PREF, JSON.stringify(match)); } catch { /* kept for this visit only */ }
+}
+function readMatch() {
+  try {
+    const s = store?.getItem(MATCH_PREF);
+    if (s) match = cleanMatch(JSON.parse(s));
+  } catch { /* start with a new one */ }
+}
+
+/** Show the organizer's page, or with `code` the match a link carries. */
+function openMatch(code = null) {
+  shared = code === null ? null : decodeMatch(code);
+  showPage(code === null ? "match" : "shared");
+  if (code === null) setHash("#match");
+  renderMatch();
+  scrollTo(0, 0);
+}
+
+// ---------- side bar on small screens ----------
+const menuOpen = () => document.body.classList.contains("menu");
+function openMenu(on, { focus = false } = {}) {
+  document.body.classList.toggle("menu", on);
+  $("#menu").setAttribute("aria-expanded", String(on));
+  if (HAS_INERT) $("#content").inert = on;
+  if (focus) (on ? $("#home") : $("#menu")).focus();
+}
+
 /** Mirror the shown view into the address (no scroll jump, no history entry) and remember it. */
 function publishView(i) {
-  const h = hashForView(i);
   try { store?.setItem(VIEW_PREF, VIEW_KEYS[i - 1]); } catch { /* ignore */ }
-  try {
-    if (h && location.hash !== h) history.replaceState(history.state, "", h);
-  } catch { /* sandboxed frames may refuse */ }
+  if (hashForView(i)) setHash(hashForView(i));
 }
 
 export function go(i) {
   state.view = i;
-  if (state.model) publishView(i);
+  if (state.model && state.page === "save") publishView(i);
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v" + i));
-  document.querySelectorAll("nav a").forEach((a) => {
-    const on = Number(a.dataset.i) === i;
-    a.classList.toggle("on", on);
-    if (on) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
+  markNav();
 }
 
 // ---------- IndexedDB (directory handles); every call may fail → ignored ----------
@@ -511,7 +621,7 @@ const HAS_INERT = typeof HTMLElement !== "undefined" && "inert" in HTMLElement.p
 /** While the card is open the page behind it cannot take focus (inert; the Tab trap covers old browsers). */
 function setBackgroundInert(on) {
   if (!HAS_INERT) return;
-  for (const id of ["#app", "#start"]) $(id).inert = on;
+  for (const id of ["#app", "#start", "#shell"]) $(id).inert = on;
 }
 
 export function openGameHelp() {
@@ -700,6 +810,7 @@ async function restore() {
 // ---------- input ----------
 export async function loadFile(file) {
   if (!file) return;
+  if (state.page !== "save") showSave();
   return loadBytes(await file.arrayBuffer(), file.name);
 }
 
@@ -760,12 +871,27 @@ function init() {
     const a = e.target.closest("a[data-i]");
     if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    go(Number(a.dataset.i));
+    showSave(Number(a.dataset.i));
+    openMenu(false);
   });
-  addEventListener("hashchange", () => {
-    const i = viewFromHash(location.hash);
-    if (state.model && i && i !== state.view) go(i);
+  $("#tomatch").addEventListener("click", (e) => {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openMatch();
   });
+  $("#home").addEventListener("click", (e) => { e.preventDefault(); showSave(state.model ? 1 : null); openMenu(false); });
+  $("#menu").addEventListener("click", () => openMenu(!menuOpen(), { focus: true }));
+  $("#shade").addEventListener("click", () => openMenu(false, { focus: true }));
+  matchMedia("(max-width:900px)").addEventListener("change", () => openMenu(false));
+  readMatch();
+  const fromHash = () => {
+    const m = matchFromHash(location.hash), i = viewFromHash(location.hash);
+    if (m) openMatch(m.shared);
+    else if (state.page !== "save") showSave(i);
+    else if (state.model && i && i !== state.view) go(i);
+  };
+  addEventListener("hashchange", fromHash);
+  if (matchFromHash(location.hash)) fromHash();
   initGameHelp();
   showBtns("gamehelp", true);
   $("#tobrief").addEventListener("click", () => go(6));
@@ -789,11 +915,12 @@ function init() {
       if (e.key === "Escape") { e.preventDefault(); closeGameHelp(); }
       return;
     }
-    if (!state.model || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape" && menuOpen()) { openMenu(false, { focus: true }); return; }
+    if (!state.model || state.page === "shared" || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|file|button)$/.test(t.type))) return;
     const n = Number(e.key);
-    if (n >= 1 && n <= VIEWS.length) go(n);
+    if (n >= 1 && n <= VIEWS.length) showSave(n);
   });
   const fs = folderSupport(window);
   setFolderMode(fs);

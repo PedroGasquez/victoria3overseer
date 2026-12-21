@@ -103,6 +103,18 @@ with** picks an older save, and **Clear history** forgets them. Up to 200 are ke
 campaign. If the save does not name its campaign, the page says that two campaigns with
 the same country could be mixed up.
 
+### Organize a multiplayer match
+
+**Organize a match**, in the side bar, works without a save. Fill in the day, the game version, the
+rules and who plays each country; the page warns when a country is repeated. Then:
+
+- **Copy invitation** gives a text for Discord, where each person sees the start in their own time zone.
+- **Copy match link** gives an address that opens the match read-only. The match itself is inside the
+  address, after the `#`, which browsers do not send to the server. The link is a copy: after a
+  change, send a new one. **Copy to edit** lets someone else carry on from it.
+
+Only the organizer edits, and the match is kept only in their browser.
+
 Keys `1`–`7` switch views:
 
 1. **Overview**: country name, date, GDP and prestige history, society, government, and a list of things that need attention,
