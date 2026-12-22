@@ -24,3 +24,9 @@ export function matchFromHash(hash) {
   const m = /^#match(?:=(.*))?$/s.exec(String(hash ?? ""));
   return m ? { shared: m[1] ?? null } : null;
 }
+
+/** "#live=<id>" (players) or "#live=<id>.<key>" (the organizer's secret link) → {id, key|null}; else null. */
+export function liveFromHash(hash) {
+  const m = /^#live=([^.]*)(?:\.(.*))?$/s.exec(String(hash ?? ""));
+  return m ? { id: m[1], key: m[2] || null } : null;
+}

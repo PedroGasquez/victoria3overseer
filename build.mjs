@@ -53,6 +53,22 @@ export function findTables(env = process.env, listing = null) {
 /** The newest code table's path, or null. */
 export const findTokens = (env, listing) => findTables(env, listing)[0] ?? null;
 
+/**
+ * Address and public key of the live-match database, from live.json (or $LIVE_URL and $LIVE_KEY);
+ * null when empty: the page then has no live matches. A key that must stay secret stops the build.
+ */
+export function liveConfig(env = process.env, file = join(ROOT, "live.json")) {
+  const c = env.LIVE_URL ? { url: env.LIVE_URL, key: env.LIVE_KEY } : existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  if (!c.url && !c.key) return null;
+  if (!/^https:\/\/[\w.-]+\/?$|^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(c.url ?? "")) throw new Error("live.json: url must look like https://<project>.supabase.co");
+  let role = "anon";
+  if (!/^sb_publishable_[\w-]+$/.test(c.key ?? "")) {
+    try { role = JSON.parse(Buffer.from(c.key.split(".")[1], "base64url").toString()).role; } catch { role = null; }
+  }
+  if (role !== "anon") throw new Error("live.json: key must be the publishable (or anon) key. Never put the secret or service_role key here: the page is public.");
+  return { url: c.url.replace(/\/$/, ""), key: c.key };
+}
+
 const OG_IMAGE = join(ROOT, "docs", "img", "og.png");
 const DEMO = join(ROOT, "demo", "demo.json.gz");
 
@@ -60,9 +76,10 @@ const DEMO = join(ROOT, "demo", "demo.json.gz");
  * @param {{tokens?: object|object[]|null, demo?: Buffer|null}} opts
  *   tokens: code table(s) ({version, tokens, rawKeys, rawTotalUnder}) or null
  *   demo: gzipped example campaign (tools/make-demo.mjs); default demo/demo.json.gz when it exists
+ *   live: {url, key} of the live-match database, or null (see liveConfig)
  * @returns {Promise<string>} the page
  */
-export async function buildHtml({ tokens = null, demo = existsSync(DEMO) ? readFileSync(DEMO) : null } = {}) {
+export async function buildHtml({ tokens = null, demo = existsSync(DEMO) ? readFileSync(DEMO) : null, live = liveConfig() } = {}) {
   const given = tokens === null ? [] : [tokens].flat();
   const tables = given.map((x) => {
     if (!x.tokens || typeof x.tokens !== "object") throw new Error("code table has no tokens");
@@ -91,6 +108,7 @@ export async function buildHtml({ tokens = null, demo = existsSync(DEMO) ? readF
       __WORKER_SRC__: JSON.stringify(workerSrc),
       __MAP_WORKER_SRC__: JSON.stringify(mapWorker.outputFiles[0].text),
       __TABLE_VERSION__: table ? JSON.stringify(table.map((x) => x.version).filter(Boolean).join(", ")) : "null",
+      __LIVE__: JSON.stringify(live),
       __DEMO__: demo ? JSON.stringify(Buffer.from(demo).toString("base64")) : "null",
     },
   });

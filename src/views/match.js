@@ -13,12 +13,20 @@ const rowHtml = (r, i) => `<tr data-row="${i}">
   <td><select data-c="sure" aria-label="${esc(t("Status"))}"></select></td>
   <td><button class="x" type="button" data-remove aria-label="${esc(t("Remove row"))}">✕</button></td></tr>`;
 
-/** m: the match being organised. confirming: "Start over" was pressed once. */
-export function renderEditor(m) {
+/** The inputs for a match's name, start, version and mods. */
+export const detailFields = (m) => `${field("name", t("Name"), m, `maxlength="${MAX.name}"`)}
+      <div class="two">${field("date", t("Day"), m, 'type="date"')}${field("time", t("Time"), m, 'type="time"')}</div>
+      ${field("version", t("Game version"), m, `maxlength="${MAX.version}"`)}
+      ${field("mods", t("DLCs and mods"), m, `maxlength="${MAX.mods}"`)}`;
+
+/** m: the match being organised. live: null when live matches are off, else those this browser knows [{id, name, owner}]. */
+export function renderEditor(m, live = null) {
   return `<header class="mhead"><div><h1 data-title></h1><p class="dateline" data-sum></p></div>
-    <div class="macts"><button class="btn" type="button" data-copy="invite">${t("Copy invitation")}</button>
+    <div class="macts">${live ? `<button class="btn" type="button" data-golive>${t("Create live match")}</button>` : ""}<button class="btn${live ? " alt" : ""}" type="button" data-copy="invite">${t("Copy invitation")}</button>
     <button class="btn alt" type="button" data-copy="link">${t("Copy match link")}</button></div></header>
   <p class="mnote" role="status" data-note></p>
+  ${live ? `<p class="note">${t("A live match is stored on the Internet so that players can pick their own country: name, rules, nicknames and countries. Saves never are.")}</p>` : ""}
+  ${live?.length ? `<section class="card lives"><h3>${t("Your live matches")}</h3><ul>${live.map((x) => `<li><a href="#live=${esc(x.id)}">${esc(x.name || t("Victoria 3 match"))}</a> <span class="pill">${x.owner ? t("organizing") : t("playing")}</span></li>`).join("")}</ul></section>` : ""}
   <div class="grid g21"><div class="grid">
     <section class="card"><h3>${t("Players and countries")}</h3>
       <p class="mwarn" role="alert" data-warn hidden></p>
@@ -30,10 +38,7 @@ export function renderEditor(m) {
       <textarea class="rules" data-f="rules" maxlength="${MAX.rules}" aria-label="${esc(t("Table rules"))}" placeholder="${esc(t("Game speed, when war between players is allowed, what happens when someone is missing…"))}">${esc(m.rules)}</textarea></section>
   </div><div class="grid">
     <section class="card"><h3>${t("Match details")}</h3><div class="flds">
-      ${field("name", t("Name"), m, `maxlength="${MAX.name}"`)}
-      <div class="two">${field("date", t("Day"), m, 'type="date"')}${field("time", t("Time"), m, 'type="time"')}</div>
-      ${field("version", t("Game version"), m, `maxlength="${MAX.version}"`)}
-      ${field("mods", t("DLCs and mods"), m, `maxlength="${MAX.mods}"`)}</div></section>
+      ${detailFields(m)}</div></section>
     <section class="card"><h3>${t("Invitation text")}</h3><pre class="invite" data-preview></pre>
       <p class="note">${t("In Discord, each person sees the time in their own time zone.")}</p>
       <p class="mwarn" data-long hidden></p></section>
@@ -44,9 +49,10 @@ export function renderEditor(m) {
 
 /**
  * Keep the page and `m` in step without redrawing the fields.
- * changed(): m changed; copy(text, field): → Promise; link(m): its address; reset(): start over.
+ * changed(): m changed; copy(text, field): → Promise; link(m): its address; reset(): start over;
+ * golive() → Promise<message to show, or nothing>.
  */
-export function bindEditor(root, m, { changed, copy, link, reset, blank }) {
+export function bindEditor(root, m, { changed, copy, link, reset, blank, golive }) {
   const $ = (s) => root.querySelector(s);
   const note = (s) => { $("[data-note]").textContent = s; };
   const refresh = () => {
@@ -93,6 +99,11 @@ export function bindEditor(root, m, { changed, copy, link, reset, blank }) {
       m.rows.splice(i, 1);
       redrawRows();
       (root.querySelectorAll("[data-remove]")[Math.min(i, m.rows.length - 1)] ?? $("[data-add]")).focus();
+    } else if ("golive" in b.dataset) {
+      if (!counts(m).total) return note(t("Add at least one country first."));
+      b.disabled = true;
+      const problem = await golive();
+      if (problem) { note(problem); b.disabled = false; }
     } else if ("reset" in b.dataset) {
       if (armed || blank()) return reset();
       armed = true;
