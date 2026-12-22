@@ -145,7 +145,7 @@ items. The balance (income minus expenses) is not affected by such an item.
 
 ### Live matches
 
-**Create live match** stores the match in a small database so that players can pick their own country. The organizer gets two links: one for the players, and a secret one that edits the match and cannot be recovered. A player opens the link, writes a nickname and picks a free country; the first click wins. Open pages check for changes every 5 seconds. A match erases itself 30 days after its start. Only the match is stored (name, start, version, mods, rules, nicknames, countries): saves never leave the browser.
+**Create live match** stores the match in a small database so that players can pick their own country. The organizer gets two links: one for the players, and a secret one that edits the match and cannot be recovered. A player opens the link, writes a nickname and picks a free country; the first click wins. Open pages check for changes every 5 seconds. A map paints each country in the colour of the player who picked it, striped for Maybe; its 1836 borders are approximate and cover the 25 suggested countries (made with `tools/make-worldmap.mjs` from [Natural Earth](https://www.naturalearthdata.com), public domain, no game files). A match erases itself 30 days after its start. Only the match is stored (name, start, version, mods, rules, nicknames, countries): saves never leave the browser.
 
 The button appears only when the build has a database. To set one up:
 
