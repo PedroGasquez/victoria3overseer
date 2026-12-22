@@ -74,8 +74,8 @@ export const isRepeated = (m, row) => repeated(m).some((c) => plain(c) === plain
 /** "Confirmed" | "Maybe" | "Free". */
 export const statusText = (r) => (!r.player.trim() ? t("Free") : r.sure ? t("Confirmed") : t("Maybe"));
 
-/** The invitation to paste in Discord. stamp: write the start as Discord's own time mark (each reader sees their time). */
-export function inviteText(m, { stamp = true } = {}) {
+/** The invitation to paste in Discord. link: where players pick a country. stamp: write the start as Discord's own time mark (each reader sees their time). */
+export function inviteText(m, { stamp = true, link = null } = {}) {
   const d = startOf(m);
   const head = [
     `**${m.name.trim() || t("Victoria 3 match")}**`,
@@ -89,6 +89,7 @@ export function inviteText(m, { stamp = true } = {}) {
   const parts = [head.join("\n")];
   if (list.length) parts.push(list.join("\n"));
   if (m.rules.trim()) parts.push(`${t("Rules")}:\n${m.rules.trim()}`);
+  if (link) parts.push(`${t("Pick your country here:")} ${link}`);
   return parts.join("\n\n");
 }
 
@@ -96,9 +97,18 @@ export function inviteText(m, { stamp = true } = {}) {
 // base64url(deflate(JSON [1, name, start in minutes since 1970 UTC or null, version, mods, rules, [[player, country, sure 0|1], …]]))
 const two = (n) => String(n).padStart(2, "0");
 
+/** Minutes since 1970 UTC → {date, time} in this computer's time zone ("" when there is no start). */
+export function startFields(minutes) {
+  const d = Number.isFinite(minutes) ? new Date(minutes * 60000) : null;
+  if (!d || Number.isNaN(d.getTime())) return { date: "", time: "" };
+  return { date: `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, time: `${two(d.getHours())}:${two(d.getMinutes())}` };
+}
+/** The reverse, or null. */
+export const startMinutes = (m) => { const d = startOf(m); return d ? Math.round(d.getTime() / 60000) : null; };
+export const usedRows = used;
+
 export function encodeMatch(m) {
-  const d = startOf(m);
-  const data = [1, m.name.trim(), d ? Math.round(d.getTime() / 60000) : null, m.version.trim(), m.mods.trim(), m.rules.trim(),
+  const data = [1, m.name.trim(), startMinutes(m), m.version.trim(), m.mods.trim(), m.rules.trim(),
     used(m).map((r) => [r.player.trim(), r.country.trim(), r.sure ? 1 : 0])];
   const bytes = deflateSync(strToU8(JSON.stringify(data)), { level: 9 });
   let s = "";
@@ -114,12 +124,8 @@ export function decodeMatch(s) {
     const data = JSON.parse(strFromU8(inflateSync(bytes)));
     if (!Array.isArray(data) || data[0] !== 1 || !Array.isArray(data[6])) return null;
     const [, name, start, version, mods, rules, rows] = data;
-    const d = Number.isFinite(start) ? new Date(start * 60000) : null;
-    const ok = d && !Number.isNaN(d.getTime());
     return cleanMatch({
-      name, version, mods, rules,
-      date: ok ? `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}` : "",
-      time: ok ? `${two(d.getHours())}:${two(d.getMinutes())}` : "",
+      name, version, mods, rules, ...startFields(start),
       rows: rows.map((r) => ({ player: r?.[0], country: r?.[1], sure: r?.[2] === 1 })),
     });
   } catch {

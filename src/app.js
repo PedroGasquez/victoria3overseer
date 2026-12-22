@@ -6,7 +6,7 @@ import { Names } from "./gamefiles.js";
 import { createFollower, readGameFolder, askInSequence } from "./follow.js";
 import { folderSupport } from "./env.js";
 import { createAbortPolicy } from "./help.js";
-import { hashForView, matchFromHash, pickView, viewFromHash, viewFromKey, VIEW_KEYS } from "./route.js";
+import { hashForView, liveFromHash, matchFromHash, pickView, viewFromHash, viewFromKey, VIEW_KEYS } from "./route.js";
 import { masthead } from "./views/common.js";
 import { createParseClient, latestWins } from "./parseclient.js";
 import { readPref, writePref, chooseModel, playerOptions, warningText } from "./players.js";
@@ -25,8 +25,11 @@ import * as brief from "./views/brief.js";
 import * as mapView from "./views/map.js";
 import { newMatch, cleanMatch, isBlank, encodeMatch, decodeMatch } from "./match.js";
 import { renderEditor, bindEditor, renderShared, bindShared } from "./views/match.js";
+import { inviteText } from "./match.js";
+import { createLive, createMemory, newToken, LIVE_ERRORS } from "./live.js";
+import { renderLive as liveHtml, bindLive, renderLiveMessage } from "./views/live.js";
 
-/* global __WORKER_SRC__, __MAP_WORKER_SRC__, __TABLE_VERSION__, __DEMO__ */
+/* global __WORKER_SRC__, __MAP_WORKER_SRC__, __TABLE_VERSION__, __DEMO__, __LIVE__ */
 // Example campaign built in (gzipped JSON {model, goods}, base64), or null.
 const DEMO = typeof __DEMO__ === "string" ? __DEMO__ : null;
 // Game version(s) of the binary-save code tables built in (null in a --no-table build).
@@ -46,7 +49,7 @@ export const BINARY_MSG = msg("This is a binary save, which the Overseer cannot 
 
 export const state = {
   model: null, names: new Names(), label: "", view: 1,
-  page: "save", // "save" (start screen or the seven views) | "match" (organizing) | "shared" (a match from a link)
+  page: "save", // "save" (start screen or the seven views) | "match" (organizing) | "shared" (a match from a link) | "live" (a live match)
   result: null, // last good parse result: {model, models: {id: Model}, defaultId}
   countryTag: null, // country chosen in the "Country:" select this session
   source: "file", // "file" (opened/dropped) | "folder" (followed)
@@ -229,7 +232,8 @@ async function changeLang(l) {
   try { store?.setItem(LANG_KEY, getLang()); } catch { /* ignore */ }
   translatePage();
   if (state.model) { renderAll(); go(state.view); }
-  if (state.page !== "save") renderMatch();
+  if (state.page === "live") drawLive();
+  else if (state.page !== "save") renderMatch();
   if (gameSource) await useGameFolder(gameSource.dir, gameSource.name, { keepMap: true });
 }
 
@@ -403,7 +407,7 @@ let shared = null; // the match in the address, or null when that link is damage
 
 function setTitle() {
   const own = state.page === "save" ? (state.model ? masthead(state.model, state.names).title : "")
-    : state.page === "match" ? t("Organize a match") : shared?.name || t("Victoria 3 match");
+    : state.page === "match" ? t("Organize a match") : (state.page === "live" ? live.m : shared)?.name || t("Victoria 3 match");
   document.title = (own ? own + " · " : "") + "Victoria 3 Overseer";
 }
 
@@ -413,7 +417,8 @@ function showPage(page) {
   $("#match").hidden = save;
   $("#start").hidden = !save || !!state.model;
   $("#app").hidden = !save || !state.model;
-  document.body.classList.toggle("guest", page === "shared");
+  if (page !== "live") stopLive();
+  document.body.classList.toggle("guest", page === "shared" || (page === "live" && !live.m?.owner));
   openMenu(false);
   markNav();
   setTitle();
@@ -427,7 +432,7 @@ function markNav() {
     else a.removeAttribute("aria-current");
   };
   document.querySelectorAll("#nav a").forEach((a) => mark(a, state.page === "save" && !!state.model && Number(a.dataset.i) === state.view));
-  mark($("#tomatch"), state.page === "match");
+  mark($("#tomatch"), state.page === "match" || state.page === "live");
 }
 
 function setHash(h) {
@@ -444,10 +449,16 @@ function showSave(i = null) {
   if (i) setBusy(t("Open a save to see this page."));
 }
 
+/** An empty #match without the old listeners. */
+function freshMatch() {
+  const old = $("#match"), el = old.cloneNode(false);
+  old.replaceWith(el);
+  return el;
+}
+
 /** Draw the match page again (another match, or another language). */
 function renderMatch() {
-  const old = $("#match"), el = old.cloneNode(false); // a fresh element drops the old listeners
-  old.replaceWith(el);
+  const el = freshMatch();
   if (state.page === "shared") {
     el.innerHTML = renderShared(shared);
     bindShared(el, {
@@ -457,14 +468,147 @@ function renderMatch() {
     });
     return;
   }
-  el.innerHTML = renderEditor(match);
+  el.innerHTML = renderEditor(match, db && memory.list());
   bindEditor(el, match, {
     changed: saveMatch,
     blank: () => isBlank(match),
     reset: () => { match = newMatch(); saveMatch(); renderMatch(); $("#match [data-f=name]").focus(); },
-    link: (m) => (/^https?:$/.test(location.protocol) && window.top === window ? location.origin + location.pathname : SITE) + "#match=" + encodeMatch(m),
-    copy: async (s) => { try { await navigator.clipboard.writeText(s); return true; } catch { return copyByHand(s); } },
+    link: (m) => pageUrl() + "#match=" + encodeMatch(m),
+    copy: copyText,
+    golive: async () => {
+      try {
+        const { id, key } = await db.create(match);
+        const kept = memory.set(id, { key, name: match.name.trim() });
+        match = newMatch();
+        saveMatch();
+        await openLive(id);
+        if (!kept) $("#match [data-note]").textContent = t("This browser will not remember the match: copy the secret link now.");
+      } catch (e) { return liveMessage(e); }
+    },
   });
+}
+
+/** This page's address without the part after "#"; the published one for a downloaded or framed copy. */
+const pageUrl = () => (/^https?:$/.test(location.protocol) && window.top === window ? location.origin + location.pathname : SITE);
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch { return copyByHand(s); }
+}
+
+// ---------- live matches ----------
+const LIVE = __LIVE__; // {url, key} of the database, or null: no live matches in this build
+const db = LIVE && createLive(LIVE);
+const memory = createMemory(store);
+const LIVE_MS = 5000, LIVE_SLOW_MS = 10000; // between checks; slower while the database does not answer
+const live = { id: null, m: null, ui: null, timer: null, turn: 0 };
+const liveMessage = (e) => t(LIVE_ERRORS[e?.code] ?? LIVE_ERRORS.offline);
+const liveAuth = () => { const x = memory.get(live.id); return { key: x.key ?? null, token: x.token ?? null }; };
+
+function stopLive() {
+  clearTimeout(live.timer);
+  Object.assign(live, { id: null, m: null, ui: null, timer: null, turn: live.turn + 1 });
+}
+
+function showLiveMessage(title, detail, again = null) {
+  const el = freshMatch();
+  document.body.classList.add("guest");
+  el.innerHTML = renderLiveMessage(title, detail, !!again);
+  el.querySelectorAll("[data-home]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); setHash(""); showSave(); }));
+  el.querySelector("[data-again]")?.addEventListener("click", again);
+}
+
+/** Show a live match and keep it up to date. key: from the secret link; it is remembered and taken out of the address. */
+async function openLive(id, key = null) {
+  stopLive();
+  live.id = id;
+  const turn = live.turn;
+  showPage("live");
+  scrollTo(0, 0);
+  if (!db || !/^[0-9a-f]{12}$/.test(id)) return showLiveMessage(t("Match not found"), t(LIVE_ERRORS.not_found));
+  const kept = !key || memory.set(id, { key });
+  if (kept) setHash("#live=" + id); // else the address is the only place that has the key
+  showLiveMessage(t("Opening the match…"), "");
+  try {
+    const m = await db.get(id, liveAuth());
+    if (turn !== live.turn) return;
+    live.m = m;
+    if (m.owner) memory.set(id, { name: m.name });
+    else if (memory.get(id).key) memory.set(id, { key: undefined }); // a wrong key
+    drawLive();
+    if (key && !m.owner) $("#match [data-note]").textContent = t(LIVE_ERRORS.bad_key);
+    live.timer = setTimeout(pollLive, LIVE_MS);
+  } catch (e) {
+    if (turn !== live.turn) return;
+    if (e.code === "not_found") { memory.forget(id); showLiveMessage(t("Match not found"), liveMessage(e)); }
+    else showLiveMessage(t("The match did not open"), t("The live matches are not answering. Your connection may be down, or the service may be paused."), () => openLive(id, key));
+  }
+}
+
+function drawLive() {
+  const { id, m } = live;
+  if (!m) return;
+  const el = freshMatch();
+  showLivePage();
+  el.innerHTML = liveHtml(m, { nick: memory.get(id).nick ?? "" });
+  live.ui = bindLive(el, m, {
+    home: () => { setHash(""); showSave(); },
+    copy: async (what, now) => {
+      const url = `${pageUrl()}#live=${id}`;
+      const s = what === "invite" ? inviteText(now, { link: url }) : what === "secret" ? `${url}.${liveAuth().key}` : url;
+      if (!await copyText(s)) return t("The browser did not allow copying.");
+      return what === "invite" ? t("Invitation copied. Paste it in Discord.") : what === "secret" ? t("Secret link copied. Send it to nobody.") : t("Link copied.");
+    },
+    act: async (op, a) => {
+      let { key, token } = liveAuth();
+      const turn = live.turn;
+      try {
+        if (op === "take") {
+          if (!a.nick) throw { code: "no_name" };
+          token ??= newToken();
+          memory.set(id, { token, nick: a.nick, name: live.m.name }); // before the call: without the token the seat could not be left
+        }
+        const calls = {
+          take: () => db.take(id, token, a.seat, a.nick), sure: () => db.mine(id, token, a.sure), leave: () => db.mine(id, token, null),
+          free: () => db.seat(id, key, "free", a.seat), remove: () => db.seat(id, key, "remove", a.seat),
+          add: () => db.seat(id, key, "add", null, a.country), assign: () => db.seat(id, key, "assign", a.seat, a.player),
+          details: () => db.update(id, key, a), erase: () => db.erase(id, key),
+        };
+        const next = await calls[op]();
+        if (op === "erase") { memory.forget(id); if (turn === live.turn) openMatch(); return null; }
+        memory.set(id, { name: next.name, joined: next.rows.some((r) => r.mine) });
+        if (turn === live.turn) { live.m = next; setTitle(); }
+        return next;
+      } catch (e) {
+        if (turn === live.turn) { clearTimeout(live.timer); live.timer = setTimeout(pollLive, 300); } // show what changed meanwhile
+        throw new Error(liveMessage(e));
+      }
+    },
+  });
+}
+
+/** The organizer keeps the side bar; a player sees only the invitation. */
+function showLivePage() {
+  document.body.classList.toggle("guest", !live.m.owner);
+  setTitle();
+}
+
+async function pollLive() {
+  clearTimeout(live.timer);
+  const { turn, id } = live;
+  if (!live.ui || document.hidden) return; // visibilitychange starts it again
+  let wait = LIVE_MS;
+  try {
+    const m = await db.get(id, { ...liveAuth(), rev: live.m.rev });
+    if (turn !== live.turn) return;
+    live.ui.offline(null);
+    if (m && m.rev >= live.m.rev && !live.ui.busy()) { live.m = m; live.ui.update(m); setTitle(); }
+  } catch (e) {
+    if (turn !== live.turn) return;
+    if (e.code === "not_found") { stopLive(); memory.forget(id); return showLiveMessage(t("Match not found"), liveMessage(e)); }
+    live.ui.offline(liveMessage(e));
+    wait = LIVE_SLOW_MS;
+  }
+  clearTimeout(live.timer);
+  live.timer = setTimeout(pollLive, wait);
 }
 
 /** Copy without the clipboard API (a page opened from a file, older browsers). */
@@ -885,13 +1029,15 @@ function init() {
   matchMedia("(max-width:900px)").addEventListener("change", () => openMenu(false));
   readMatch();
   const fromHash = () => {
-    const m = matchFromHash(location.hash), i = viewFromHash(location.hash);
-    if (m) openMatch(m.shared);
+    const m = matchFromHash(location.hash), i = viewFromHash(location.hash), l = liveFromHash(location.hash);
+    if (l) { if (l.id !== live.id || l.key) openLive(l.id, l.key); }
+    else if (m) openMatch(m.shared);
     else if (state.page !== "save") showSave(i);
     else if (state.model && i && i !== state.view) go(i);
   };
   addEventListener("hashchange", fromHash);
-  if (matchFromHash(location.hash)) fromHash();
+  if (matchFromHash(location.hash) || liveFromHash(location.hash)) fromHash();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollLive(); });
   initGameHelp();
   showBtns("gamehelp", true);
   $("#tobrief").addEventListener("click", () => go(6));
@@ -916,7 +1062,7 @@ function init() {
       return;
     }
     if (e.key === "Escape" && menuOpen()) { openMenu(false, { focus: true }); return; }
-    if (!state.model || state.page === "shared" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!state.model || document.body.classList.contains("guest") || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|file|button)$/.test(t.type))) return;
     const n = Number(e.key);

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Victoria 3 Overseer</title>
-<meta name="description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Everything is read in your browser; nothing is uploaded.">
+<meta name="description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Saves are read in your browser and never uploaded.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Victoria 3 Overseer">
 <meta property="og:title" content="Victoria 3 Overseer: your country at a glance">
-<meta property="og:description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Everything is read in your browser; nothing is uploaded.">
+<meta property="og:description" content="A read-only dashboard for Victoria 3 saves: economy, states, politics, diplomacy, a map, and what changed since your last save. Saves are read in your browser and never uploaded.">
 <meta property="og:url" content="https://pedrogasquez.github.io/victoria3overseer/">
 <meta property="og:image" content="https://pedrogasquez.github.io/victoria3overseer/og.png">
 <meta property="og:image:width" content="1200">
@@ -15,7 +15,7 @@
 <meta property="og:image:alt" content="Victoria 3 Overseer: read your save, see your country.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23211a12'/%3E%3Crect x='3' y='3' width='26' height='26' fill='%23f3ead6'/%3E%3Cpath d='M7 23l6-7 5 4 7-11' fill='none' stroke='%23b8121b' stroke-width='3'/%3E%3C/svg%3E">
-<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). A side page organizes a multiplayer match: players, countries, rules and an invitation for Discord. Everything is read locally in the browser; nothing is uploaded.">
+<meta name="claude:search" content="A read-only dashboard for Victoria 3 saves. Drop a save file (normal, Ironman or debug) and it shows your country on seven newspaper-style pages: overview with GDP and alerts, economy, states and buildings, politics, diplomacy, a status brief to copy into an AI chat, and a map of your states coloured by population, radicals or unemployment (drawn from your own game files). A side page organizes a multiplayer match: players, countries, rules and an invitation for Discord. Saves are read locally in the browser and never uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-700.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/latin-900.css">
@@ -220,6 +220,21 @@ textarea.rules{height:130px;line-height:1.5;resize:vertical}
 .shared header{padding-bottom:18px;border-bottom:3px double var(--rule)}.shared header p,.shared>p{margin:0}
 .shared .kick a{color:inherit}.shared td{padding:10px 6px;font-size:16px;overflow-wrap:anywhere}.shared .maybe{color:#7d5600}
 .rulestext{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+/* live matches */
+.kick+.onair{margin-top:10px}
+.onair{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-family:var(--mono);font-size:13px;font-weight:600;color:var(--good)}
+.onair:before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}.onair.off,.mnote.bad,.warntext{color:#8f0d15}
+.seats,.lives ul{list-style:none;margin:0;padding:0}
+.seats li{display:flex;align-items:center;gap:6px 12px;min-height:56px;padding:6px 0;border-bottom:1px dotted rgba(0,0,0,.3);font-size:16px}
+.seats .lc,.seats .lw{flex:1 1 0;min-width:0;overflow-wrap:anywhere}.seats .ls{flex:0 0 96px;text-align:right;font-size:15px}.seats .la{flex:0 0 auto}
+.seats small{display:block;font-size:13px;color:var(--muted)}.seats .chip{min-height:40px}
+.seats .maybe{color:#7d5600}
+.assign,.addseat{display:flex;gap:8px}.addseat{margin-top:12px}.assign input,.addseat input{flex:1;min-width:0;min-height:40px;padding:6px 9px;background:#fffdf6;color:var(--ink);border:1.5px solid var(--rule);border-radius:0;font-family:var(--serif);font-size:16px}
+.minebox{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;border:1.5px solid var(--good);background:#e6eddb}.minebox p{flex:1 1 240px;margin:0;font-size:18px}
+#match .card h4{margin:14px 0 4px;font-size:17px}#match .card h4+p{margin:0 0 10px;font-size:14px;line-height:1.5}
+#match [data-details]{margin-top:12px}#match .shared .fld{font-size:14px}#match .shared .mhead{border-bottom:3px double var(--rule);padding-bottom:16px}
+.lives{margin:0 0 22px}.lives li{padding:8px 0}.lives a{color:var(--ink);font-size:16px}
+@media (max-width:600px){.seats.own li{flex-wrap:wrap}.seats.own .lc{flex-basis:55%}.seats.own .ls{flex:1 0 auto}.seats.own .lw{flex-basis:55%}}
 @media (max-width:900px){
   #shell{display:block}#topbar{display:flex}
   #bar{display:none;position:fixed;z-index:11;left:0;top:0;bottom:0;height:auto;width:min(290px,84vw)}
@@ -253,7 +268,7 @@ textarea.rules{height:130px;line-height:1.5;resize:vertical}
 <section id="start">
   <div class="kick">The Overseer's Gazette · Victoria 3</div>
   <h1>Victoria 3 Overseer</h1>
-  <div class="dateline" data-i18n>Your country at a glance, read from your save. Nothing leaves this page.</div>
+  <div class="dateline" data-i18n>Your country at a glance, read from your save. The save never leaves this page.</div>
   <div class="drop" id="drop">
     <label class="btn" for="file" data-i18n>Open a save (.v3)</label>
     <button class="btn alt" type="button" data-act="demo" hidden data-i18n>See an example</button>

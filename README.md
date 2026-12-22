@@ -143,6 +143,18 @@ entries. The save does not label those entries, and the same amount can appear i
 both (likely money that passes through), so both totals may include pass-through
 items. The balance (income minus expenses) is not affected by such an item.
 
+### Live matches
+
+**Create live match** stores the match in a small database so that players can pick their own country. The organizer gets two links: one for the players, and a secret one that edits the match and cannot be recovered. A player opens the link, writes a nickname and picks a free country; the first click wins. Open pages check for changes every 5 seconds. A match erases itself 30 days after its start. Only the match is stored (name, start, version, mods, rules, nicknames, countries): saves never leave the browser.
+
+The button appears only when the build has a database. To set one up:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor**, paste all of [`live/schema.sql`](live/schema.sql) and press **Run**.
+3. Put the project's URL and its **publishable** (or legacy `anon`) key in `live.json`: `{ "url": "https://<project>.supabase.co", "key": "sb_publishable_…" }`. Both are public. Never use the secret or `service_role` key; the build refuses it.
+
+A free project pauses after about a week without use and is restored from the Supabase panel; meanwhile the rest of the site keeps working. `live/db.test.mjs` tests the database rules against a real PostgreSQL (its first lines say how).
+
 ## Normal and Ironman saves
 
 Normal and Ironman saves are binary. Paradox does not publish that format: the
@@ -188,8 +200,9 @@ builds a page without the table that reads text saves only.
 
 ## Privacy
 
-Saves and game files are read in your browser and nothing is uploaded. There is
-no server. The only network requests are for the web fonts (loaded from
+Saves and game files are read in your browser and never uploaded. A live match,
+if you create or join one, is stored in the project's database (see [Live
+matches](#live-matches)). The only other network requests are for the web fonts (loaded from
 cdn.jsdelivr.net). The page never writes to your saves or game files. It keeps
 the summaries for **Since last save**, your folders and your choices in this browser only.
 
