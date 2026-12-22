@@ -4,6 +4,7 @@ import { t, esc } from "./common.js";
 import { locale } from "../i18n.js";
 import { COUNTRIES, MAX, whenText, counts, repeated, statusText } from "../match.js";
 import { detailFields } from "./match.js";
+import { renderWorldMap, bindWorldMap, swatch } from "./worldmap.js";
 
 const day = (ms) => new Date(ms).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
 
@@ -19,19 +20,19 @@ export function ago(ms, now = Date.now()) {
 const cls = (r) => (!r.player ? "dn" : r.sure ? "up" : "maybe");
 const country = (r) => `<b>${esc(r.country.trim() || t("Country to be decided"))}</b>`;
 
-function ownerRow(r) {
+function ownerRow(r, sw) {
   const act = r.player
     ? `<button class="chip" type="button" data-op="free" data-seat="${r.seat}">${t("Take out")}</button>`
     : `<button class="chip" type="button" data-op="remove" data-seat="${r.seat}">${t("Remove country")}</button>`;
   const who = r.player ? esc(r.player)
     : `<form class="assign" data-seat="${r.seat}"><input maxlength="${MAX.player}" aria-label="${esc(t("Reserve for"))}" placeholder="${esc(t("Reserve for…"))}"><button class="chip" type="submit">OK</button></form>`;
-  return `<li><span class="lc">${country(r)}</span><span class="lw">${who}${r.player && r.joined ? `<small>${esc(ago(r.joined))}</small>` : ""}</span><span class="ls ${cls(r)}">${statusText(r)}</span><span class="la">${act}</span></li>`;
+  return `<li><span class="lc">${sw}${country(r)}</span><span class="lw">${who}${r.player && r.joined ? `<small>${esc(ago(r.joined))}</small>` : ""}</span><span class="ls ${cls(r)}">${statusText(r)}</span><span class="la">${act}</span></li>`;
 }
 
-function playerRow(r, free) {
+function playerRow(r, free, sw) {
   const who = r.player ? esc(r.player) + (r.mine ? ` (${t("you")})` : "") : t("Nobody yet");
   const end = !r.player && free ? `<button class="btn" type="button" data-op="take" data-seat="${r.seat}">${t("Pick")}</button>` : statusText(r);
-  return `<li><span class="lc">${country(r)}</span><span class="lw">${who}</span><span class="ls ${cls(r)}">${end}</span></li>`;
+  return `<li><span class="lc">${sw}${country(r)}</span><span class="lw">${who}</span><span class="ls ${cls(r)}">${end}</span></li>`;
 }
 
 const head = (kick = "") => `<header class="mhead"><div>${kick}<p class="onair" data-state></p><h1 data-title></h1><p class="dateline" data-sum></p></div></header>
@@ -48,9 +49,9 @@ export function renderLive(m, { nick = "" } = {}) {
       <section class="card" data-nickcard><label class="fld">${t("Your nickname")}<input data-nick maxlength="${MAX.player}" value="${esc(nick)}" autocomplete="nickname"></label>
         <p class="note">${t("Then press Pick on the country you want. One country per person.")}</p></section>
       <section class="minebox" data-mine hidden><p><b data-minetext></b></p><button class="btn alt" type="button" data-op="sure"></button><button class="btn alt" type="button" data-op="leave">${t("Leave country")}</button></section>
-      ${list}${rules}<p class="note" data-privacy></p></div>`;
+      ${renderWorldMap()}${list}${rules}<p class="note" data-privacy></p></div>`;
   }
-  return `${head()}<div class="grid g21"><div class="grid">${list}
+  return `${head()}<div class="grid g21"><div class="grid">${renderWorldMap()}${list}
       <section class="card"><h3>${t("Details and rules")}</h3><p class="rulestext" data-rules></p>
         <button class="btn alt more" type="button" data-op="edit">${t("Change details and rules")}</button><form class="flds" data-details hidden></form></section></div>
     <div class="grid"><section class="card"><h3>${t("Match links")}</h3>
@@ -67,7 +68,8 @@ export function renderLive(m, { nick = "" } = {}) {
  */
 export function bindLive(root, first, { act, copy, home: goHome }) {
   const $ = (s) => root.querySelector(s);
-  let m = first, busy = false, armed = null;
+  const map = bindWorldMap(root);
+  let m = first, busy = false, armed = null, seats = {};
   const note = (s, bad = false) => { const n = $("[data-note]"); n.textContent = s; n.classList.toggle("bad", bad); };
   const text = (s, v) => { const el = $(s); if (el && el.textContent !== v) el.textContent = v; };
 
@@ -75,7 +77,7 @@ export function bindLive(root, first, { act, copy, home: goHome }) {
     const box = $("[data-seats]"), at = document.activeElement, li = box.contains(at) ? at.closest("[data-seat]") : null;
     const kept = m.owner ? [...box.querySelectorAll(".assign input")].filter((i) => i.value).map((i) => [i.form.dataset.seat, i.value]) : [];
     const free = !m.rows.some((r) => r.mine);
-    box.innerHTML = m.rows.map((r) => (m.owner ? ownerRow(r) : playerRow(r, free))).join("") || `<li>${t("No countries yet.")}</li>`;
+    box.innerHTML = m.rows.map((r) => (m.owner ? ownerRow(r, swatch(seats, r)) : playerRow(r, free, swatch(seats, r)))).join("") || `<li>${t("No countries yet.")}</li>`;
     for (const [seat, v] of kept) { const i = box.querySelector(`.assign[data-seat="${seat}"] input`); if (i) i.value = v; }
     if (li) {
       const again = box.querySelector(`[data-seat="${li.dataset.seat}"]`);
@@ -103,6 +105,7 @@ export function bindLive(root, first, { act, copy, home: goHome }) {
         text("[data-op=sure]", mine.sure ? t("Change to Maybe") : t("Confirm"));
       }
     }
+    seats = map.update(m);
     drawSeats();
   }
 
@@ -148,6 +151,7 @@ export function bindLive(root, first, { act, copy, home: goHome }) {
       case "leave": if (await run("leave", {}, t("You left the country."))) $("[data-nick]").focus(); break;
       case "free": if (twice(b, t("Click again"))) run("free", { seat }); break;
       case "remove": run("remove", { seat }); break;
+      case "addfrommap": run("add", { country: t(b.dataset.country) }); break;
       case "erase": if (twice(b, t("Click again to erase for everyone"))) run("erase", {}); break;
       case "edit": {
         const f = $("[data-details]");
